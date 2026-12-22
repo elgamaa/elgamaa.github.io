@@ -91,6 +91,20 @@ function useBoard() { auth = { k: '', s: IDS.s }; REVIEWER = false; IDS.last = '
 function remember(s) { IDS.s = s; useBoard(); }
 function forget() { IDS.s = ''; auth = { k: '', s: '' }; PEND = null; if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {}); saveIds(); }
 function logout() { call('logout').catch(function () {}); forget(); REVIEWER = false; IDS.ks.length ? enter() : loginPage(); }
+function askOut() {
+  nav(null); deep(true);
+  show(h('div', { cls: 'pad' }, h('h1', {}, 'تخرج من الإدارة؟'), h('div', { cls: 'card' }, 'مش محتاج تخرج كل مرة. اقفل الأبلكيشن عادي وهتلاقيه فاتح زي ما هو. لو خرجت، هتحتاج تسجل دخول من الأول.'),
+    h('button', { cls: 'btn main', on: enter }, 'لا، خليني داخل'), h('button', { cls: 'btn bad', on: logout }, 'أيوه، اخرج')));
+}
+/* لو دخلت أو فتحت لينك في المتصفح، الأبلكيشن المفتوح ياخد الجديد لوحده أول ما ترجعله */
+function sync() {
+  if (document.hidden || !READY) return;
+  try { var o = JSON.parse(localStorage.getItem('ids')); if (!o || !Array.isArray(o.ks)) return;
+    var id = function (x) { return x.s + x.ks.map(function (y) { return y.k; }).join(); };
+    if (id(o) !== id(IDS)) { IDS = o; REVIEWER = false; auth = { k: '', s: '' }; enter(); } } catch (e) {}
+}
+var READY = false;
+document.addEventListener('visibilitychange', sync); window.addEventListener('focus', sync); window.addEventListener('storage', sync);
 function dropKey(k) { IDS.ks = IDS.ks.filter(function (x) { return x.k !== k; }); auth.k = ''; saveIds(); }
 function enter() {
   if (IDS.s && (IDS.last === 'board' || !IDS.ks.length)) { useBoard(); return enterStaff(); }
@@ -106,11 +120,28 @@ function switcher() {
   if (!IDS.ks.length) o.push(tab('ضيف شقتي', false, addFlat));
   return h('div', { cls: 'switch' }, h('div', {}, o));
 }
+/* عضو المجلس بيربط شقته من هنا على طول: يكتب الرقم، يدوس على اسمه، وخلاص */
 function addFlat() {
+  if (REVIEWER) return flatPage(h('div', {}, 'افتح رسالة لينك شقتك على واتساب، انسخها، والصقها هنا. هتعملها مرة واحدة بس.'), pasteBox(true));
+  load('manage', {}, function (d) {
+    var u = h('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'مثلاً 504' }), box = h('div', { cls: 'stack' }), err = errBox();
+    function take(r) { var k = /[#?&]k=([a-f0-9]{64})/.exec(r.url); open_('k=' + k[1]); }
+    function draw() {
+      var w = u.value.trim().toUpperCase().replace(/[٠-٩]/g, function (x) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(x); }), x = d.units.filter(function (y) { return y.unit === w; })[0]; err.textContent = '';
+      if (!x) return box.replaceChildren(h('div', { cls: 'muted' }, w.length > 2 ? 'مفيش شقة بالرقم ده.' : ''));
+      var n = h('input', { maxlength: 60 }), p = h('input', { inputmode: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx' }), k = select(['مالك', 'مستأجر']);
+      var fresh = h('div', { cls: 'stack', hidden: x.people.length > 0 }, field('اسمك', n), field('رقم الواتساب', p), field('إنت', k), action('اربط شقتي', 'main', function () { return call('newResident', { unit: x.unit, name: n.value, phone: p.value, kind: k.value }).then(take); }, err));
+      box.replaceChildren.apply(box, [x.people.length ? h('strong', {}, 'مين فيهم إنت؟') : null].concat(x.people.map(function (y) {
+        return action(y.name + ' (' + y.kind + ')', '', function () { return call('renewLink', { id: y.id }).then(take); }, err);
+      }), [x.people.length ? h('button', { cls: 'flat', on: function (e) { e.currentTarget.hidden = true; fresh.hidden = false; } }, 'أنا مش مكتوب هنا') : null, fresh]).filter(Boolean));
+    }
+    u.addEventListener('input', draw);
+    flatPage(field('رقم شقتك', u), box, err); u.focus();
+  });
+}
+function flatPage() {
   nav(REVIEWER ? REVN : BRD); deep(true);
-  show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'ضيف شقتي'), h('button', { cls: 'btn', style: 'width:auto', on: enter }, 'رجوع')),
-    h('div', {}, 'افتح رسالة لينك شقتك على واتساب، انسخها، والصقها هنا. هتعملها مرة واحدة بس.'), pasteBox(true),
-    REVIEWER ? null : h('div', { cls: 'muted' }, 'مش لاقي اللينك؟ من «الشقق» افتح شقتك واعمل لينك جديد.')));
+  show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'ضيف شقتي'), h('button', { cls: 'btn', style: 'width:auto', on: enter }, 'رجوع')), [].slice.call(arguments)));
 }
 /* زرار الرجوع بتاع الموبايل: من أي شاشة للرئيسية، ومن الرئيسية يقفل */
 var DEEP = false;
@@ -332,7 +363,7 @@ function sheetPage() {
       h('div', { cls: 'card' }, row('أقساط أسانسير اتلمت', money(d.inst))),
       h('div', { cls: 'card' }, h('strong', {}, 'شقق مش في الكشف (' + d.missing.length + ')'), h('div', { cls: 'muted' }, d.missing.join('، '))),
       h('button', { cls: 'btn', on: function () { buildingPage('2026-01'); } }, 'شوف المصروفات شهر بشهر'), tabs, box,
-      auth.k ? null : REVIEWER ? h('button', { cls: 'btn', on: logout }, 'خروج') : h('button', { cls: 'btn', on: unitsPage }, 'تعديل بيانات الوحدات')));
+      auth.k ? null : REVIEWER ? h('button', { cls: 'btn', on: askOut }, 'خروج') : h('button', { cls: 'btn', on: unitsPage }, 'تعديل بيانات الوحدات')));
   });
 }
 function loginPage() {
@@ -366,7 +397,7 @@ function boardHome() {
       return h('div', { cls: 'row' }, h('div', {}, (r.cancels ? 'إلغاء ' : '') + r.type + (r.unit ? ' ' + uName(r.unit) : ''), h('div', { cls: 'muted' }, 'إيصال ' + r.receipt + '، ' + r.date + '، ' + r.holder + (r.note ? '، ' + r.note : ''))),
         h('div', { style: 'text-align:left' }, h('div', { cls: 'num' }, money(r.amount)), r.cancelled ? h('span', { cls: 'muted' }, 'اتلغى') : r.canCancel ? h('button', { style: 'border:0;background:none;color:var(--due);padding:8px 0;text-decoration:underline', on: function () { cancelPage(r); } }, 'إلغاء') : null));
     }))));
-    show(switcher() || '', h('div', { cls: 'top dark' }, h('div', { cls: 'row' }, h('h1', {}, 'أهلاً ' + d.me.name), h('button', { style: 'border:0;background:none;color:#fff;padding:10px 0;text-decoration:underline', on: logout }, 'خروج')),
+    show(switcher() || '', h('div', { cls: 'top dark' }, h('div', { cls: 'row' }, h('h1', {}, 'أهلاً ' + d.me.name), h('button', { style: 'border:0;background:none;color:#fff;padding:10px 0;text-decoration:underline', on: askOut }, 'خروج')),
       h('small', {}, d.mine < 0 ? 'ليك عند الصندوق' : 'العهدة اللي معاك'), h('div', { cls: 'big' }, money(Math.abs(d.mine)) + ' جنيه')), body);
   });
 }
@@ -599,7 +630,7 @@ function open_(hash) {
   try { var o = JSON.parse(localStorage.getItem('ids')); if (o && Array.isArray(o.ks)) IDS = o; } catch (e) {}
   var hash = location.hash.slice(1); if (/(ticket|invite)=/.test(hash)) carry();
   show(h('div', { cls: 'pad' }, h('p', {}, 'بيفتح...')));
-  call('start').then(function (s) { START = s; open_(hash); hash = ''; }, function (e) { show(h('div', { cls: 'pad' }, h('div', { cls: 'card warn' }, e.message), h('button', { cls: 'btn', on: function () { begin(); } }, 'جرّب تاني'))); });
+  call('start').then(function (s) { START = s; READY = true; open_(hash); hash = ''; }, function (e) { show(h('div', { cls: 'pad' }, h('div', { cls: 'card warn' }, e.message), h('button', { cls: 'btn', on: function () { begin(); } }, 'جرّب تاني'))); });
 })();
 window.addEventListener('hashchange', function () { if (location.hash.length > 5) open_(location.hash.slice(1)); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});

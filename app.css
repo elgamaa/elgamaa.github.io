@@ -44,3 +44,6 @@ textarea{min-height:96px}
 .flat{border:0;background:none;color:var(--deep);min-height:48px;text-decoration:underline;cursor:pointer;width:100%}
 .pad{padding-top:max(20px,env(safe-area-inset-top))}.top{padding-top:max(24px,env(safe-area-inset-top))}.top+.pad{padding-top:20px}
 .nav div{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+.switch{position:sticky;top:0;z-index:4;background:#fff;border-bottom:1px solid var(--line);padding:max(8px,env(safe-area-inset-top)) 12px 8px}.switch div{display:flex;gap:8px;overflow-x:auto}
+.switch button{flex:1 0 auto;min-height:46px;padding:8px 14px;border:1px solid var(--deep);border-radius:12px;background:#fff;color:var(--deep);font-weight:500;cursor:pointer}.switch button[aria-current]{background:var(--deep);color:#fff;font-weight:700}
+.switch+.top{padding-top:20px}.switch+.pad{padding-top:20px}

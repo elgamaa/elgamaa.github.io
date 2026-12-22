@@ -97,11 +97,20 @@ function enter() {
   if (IDS.ks.length) { useKey(IDS.ks.some(function (x) { return x.k === IDS.last; }) ? IDS.last : IDS.ks[0].k); return myPage(); }
   joinPage();
 }
-/* اللي عنده أكتر من شقة، أو ساكن وفي المجلس، بيبدّل من هنا */
+/* زراير ثابتة فوق: الإدارة وكل شقة. بتظهر بس للي عنده أكتر من مكان، أو اللي في المجلس */
 function switcher() {
-  var o = IDS.ks.filter(function (x) { return x.k !== auth.k; }).map(function (x) { return h('button', { cls: 'btn', on: function () { useKey(x.k); myPage(); } }, x.label || 'شقتي'); });
-  if (IDS.s && auth.k) o.unshift(h('button', { cls: 'btn', on: function () { useBoard(); enterStaff(); } }, 'إدارة العمارة'));
-  return o.length ? h('div', { cls: o.length > 1 ? 'two' : '' }, o) : null;
+  if (!IDS.s && IDS.ks.length < 2) return null;
+  function tab(text, on, go) { return h('button', { 'aria-current': on ? 'page' : null, on: go }, text); }
+  var o = IDS.ks.map(function (x) { return tab(x.label || 'شقتي', auth.k === x.k, function () { useKey(x.k); myPage(); }); });
+  if (IDS.s) o.unshift(tab('إدارة العمارة', !auth.k, function () { useBoard(); enterStaff(); }));
+  if (!IDS.ks.length) o.push(tab('ضيف شقتي', false, addFlat));
+  return h('div', { cls: 'switch' }, h('div', {}, o));
+}
+function addFlat() {
+  nav(REVIEWER ? REVN : BRD); deep(true);
+  show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'ضيف شقتي'), h('button', { cls: 'btn', style: 'width:auto', on: enter }, 'رجوع')),
+    h('div', {}, 'افتح رسالة لينك شقتك على واتساب، انسخها، والصقها هنا. هتعملها مرة واحدة بس.'), pasteBox(true),
+    REVIEWER ? null : h('div', { cls: 'muted' }, 'مش لاقي اللينك؟ من «الشقق» افتح شقتك واعمل لينك جديد.')));
 }
 /* زرار الرجوع بتاع الموبايل: من أي شاشة للرئيسية، ومن الرئيسية يقفل */
 var DEEP = false;
@@ -137,12 +146,12 @@ function installPage(title, next) {
 }
 function installLink(title, next) { return INSTALLED ? null : h('button', { cls: 'flat', on: function () { installPage(title, next); } }, 'ثبّت الأبلكيشن على موبايلك'); }
 /* لو اللينك اتفتح في متصفح تاني، يتلزق هنا بدل ما يضيع */
-function pasteBox() {
+function pasteBox(open) {
   var err = errBox(), i = h('input', { dir: 'ltr', autocomplete: 'off', placeholder: 'https://...' });
-  var f = h('div', { cls: 'stack', hidden: true }, field('الصق اللينك اللي جالك على واتساب', i), err, h('button', { cls: 'btn main', on: function () {
+  var f = h('div', { cls: 'stack', hidden: !open }, field('الصق اللينك اللي جالك على واتساب', i), err, h('button', { cls: 'btn main', on: function () {
     var x = i.value.match(/[#?&]((?:k|s|invite)=[a-f0-9]{64}[^\s]*)/); if (!x) { err.textContent = 'ده مش لينك وحدة. انسخ الرسالة كلها والصقها.'; return; } open_(x[1]);
   } }, 'افتح')); 
-  return h('div', {}, h('button', { cls: 'btn', on: function (e) { e.currentTarget.hidden = true; f.hidden = false; i.focus(); } }, 'معايا لينك قبل كده'), f);
+  return h('div', {}, open ? null : h('button', { cls: 'btn', on: function (e) { e.currentTarget.hidden = true; f.hidden = false; i.focus(); } }, 'معايا لينك قبل كده'), f);
 }
 
 /* ===== الساكن ===== */
@@ -161,7 +170,7 @@ function myPage() {
     else head = h('div', {}, h('small', {}, a.reviewMode ? 'المطلوب منك (مبدئي لحد ما تراجع)' : 'المطلوب منك دلوقتي'),
       h('div', { cls: 'big' }, a.due > 0 ? money(a.due) + ' جنيه' : 'مفيش عليك حاجة'),
       a.credit ? h('small', {}, 'ليك مدفوع مقدم ' + money(a.credit) + ' جنيه') : null);
-    var body = h('div', { cls: 'pad' }, switcher());
+    var body = h('div', { cls: 'pad' });
     if (a.reviewMode && a.y26) body.append(h('div', { cls: 'card warn' }, 'إحنا بننقل حسابات 2026 من الشيت القديم. راجع بياناتك تحت، وقولنا تمام ولا فيه غلطة.'));
     if (!a.review && !a.free) body.append(h('section', {}, h('h2', {}, 'التفاصيل'), h('div', { cls: 'card list' }, a.parts.filter(function (p) { return p.rate || p.due; }).map(function (p) {
       return h('div', { cls: 'row' }, h('div', {}, 'صيانة ' + p.fund, h('div', { cls: 'muted' }, p.months.length ? p.months.map(mName).join('، ') + (p.fund === 'عمارة' && a.old ? '، ومتأخر قديم ' + money(a.old) : '') : money(p.rate) + ' في الشهر')),
@@ -170,7 +179,7 @@ function myPage() {
     if (a.due > 0 && a.instapay) body.append(h('div', { cls: 'card' }, h('strong', {}, 'تدفع إزاي؟'), h('div', {}, 'كاش لأي حد من المجلس، أو إنستاباي على ', h('b', { dir: 'ltr' }, a.instapay))));
     if (a.payments.length) body.append(paymentsList(a.payments));
     if (a.y26) body.append(year26(a.y26)); body.append(reviewBox(a)); var inst = installLink('ثبّت الأبلكيشن', myPage); if (inst) body.append(inst);
-    show(h('div', { cls: 'top' }, h('h1', {}, a.label), head), body);
+    show(switcher() || '', h('div', { cls: 'top' }, h('h1', {}, a.label), head), body);
   });
 }
 function paymentsList(list) {
@@ -318,7 +327,7 @@ function sheetPage() {
       return c;
     }
     draw();
-    show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'كشف 2026'), prog),
+    show((!auth.k && REVIEWER && switcher()) || '', h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'كشف 2026'), prog),
       d.funds.map(function (f) { return h('div', { cls: 'card list' }, h('div', { cls: 'row' }, h('strong', {}, 'صيانة ' + f.name)), row('رصيد من 2025', money(f.prev)), row('اتلم في 2026', money(f.got), 'ok'), row('اتصرف في 2026', money(f.spent), 'due'), h('div', { cls: 'row' }, h('strong', {}, f.left < 0 ? 'العجز' : 'الباقي'), h('strong', { cls: f.left < 0 ? 'due' : 'ok' }, money(Math.abs(f.left))))); }),
       h('div', { cls: 'card' }, row('أقساط أسانسير اتلمت', money(d.inst))),
       h('div', { cls: 'card' }, h('strong', {}, 'شقق مش في الكشف (' + d.missing.length + ')'), h('div', { cls: 'muted' }, d.missing.join('، '))),
@@ -342,7 +351,7 @@ function boardHome() {
         formPage(i === 0 ? 'افتح للسكان' : 'خلّص المراجعة', h('div', { cls: 'card warn' }, i === 0 ? 'السكان هيراجعوا بيانات شققهم. اتراجع لحد دلوقتي ' + d.checked + ' من ' + d.units.length + '.' : '«مين دفع» هتظهر لكل اللي معاه لينك.'), stageErr,
           action('أيوه، كمّل', 'main', function () { return call('setStage', { stage: d.stages[i + 1] }).then(boardHome); }, stageErr));
       } }, i === 0 ? 'افتح للسكان' : 'خلّص المراجعة') : null, i === 0 ? h('div', { cls: 'muted' }, 'محدش يشوف حاجة غير اللي توافق على طلبه.') : null);
-    var body = h('div', { cls: 'pad' }, switcher(), d.reviews ? h('button', { cls: 'btn bad', on: revPage }, 'غلطات بلّغ عنها السكان (' + d.reviews + ')') : null, d.stage === d.stages[2] ? null : phase, h('div', { cls: 'stack' }, h('button', { cls: 'btn main', on: function () { payPage(); } }, 'استلمت فلوس'),
+    var body = h('div', { cls: 'pad' }, d.reviews ? h('button', { cls: 'btn bad', on: revPage }, 'غلطات بلّغ عنها السكان (' + d.reviews + ')') : null, d.stage === d.stages[2] ? null : phase, h('div', { cls: 'stack' }, h('button', { cls: 'btn main', on: function () { payPage(); } }, 'استلمت فلوس'),
       h('div', { cls: 'two' }, h('button', { cls: 'btn', on: spendPage }, 'صرفت فلوس'), h('button', { cls: 'btn', on: givePage }, 'سلّمت عهدة'))));
     d.handovers.forEach(function (x) {
       var mine = x.to === d.me.name, err = errBox();
@@ -357,7 +366,7 @@ function boardHome() {
       return h('div', { cls: 'row' }, h('div', {}, (r.cancels ? 'إلغاء ' : '') + r.type + (r.unit ? ' ' + uName(r.unit) : ''), h('div', { cls: 'muted' }, 'إيصال ' + r.receipt + '، ' + r.date + '، ' + r.holder + (r.note ? '، ' + r.note : ''))),
         h('div', { style: 'text-align:left' }, h('div', { cls: 'num' }, money(r.amount)), r.cancelled ? h('span', { cls: 'muted' }, 'اتلغى') : r.canCancel ? h('button', { style: 'border:0;background:none;color:var(--due);padding:8px 0;text-decoration:underline', on: function () { cancelPage(r); } }, 'إلغاء') : null));
     }))));
-    show(h('div', { cls: 'top dark' }, h('div', { cls: 'row' }, h('h1', {}, 'أهلاً ' + d.me.name), h('button', { style: 'border:0;background:none;color:#fff;padding:10px 0;text-decoration:underline', on: logout }, 'خروج')),
+    show(switcher() || '', h('div', { cls: 'top dark' }, h('div', { cls: 'row' }, h('h1', {}, 'أهلاً ' + d.me.name), h('button', { style: 'border:0;background:none;color:#fff;padding:10px 0;text-decoration:underline', on: logout }, 'خروج')),
       h('small', {}, d.mine < 0 ? 'ليك عند الصندوق' : 'العهدة اللي معاك'), h('div', { cls: 'big' }, money(Math.abs(d.mine)) + ' جنيه')), body);
   });
 }

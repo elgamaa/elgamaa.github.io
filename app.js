@@ -27,13 +27,14 @@ function call(action, data) {
     .catch(function () { throw new Error(navigator.onLine === false ? 'مفيش نت. شغّله وجرّب تاني.' : 'النت ضعيف. جرّب تاني.'); })
     .then(function (r) {
       if (r && r.ok) return r.data;
-      if (r && r.login) { forget(); loginPage(); }
+      if (r && r.login) { forget(); loginPage(); var out = new Error(r.error); out.login = true; throw out; }
       throw new Error(r && r.error || 'حصلت مشكلة. جرّب تاني.');
     });
 }
 function load(action, data, draw) {
   show(h('div', { cls: 'pad' }, h('p', {}, 'بيحمّل...')));
   call(action, data).then(draw, function (e) {
+    if (e.login) return;
     show(h('div', { cls: 'pad' }, h('div', { cls: 'card warn' }, e.message), h('button', { cls: 'btn', on: function () { load(action, data, draw); } }, 'جرّب تاني'),
       /مش شغال/.test(e.message) && auth.k ? h('button', { cls: 'btn', on: function () { dropKey(auth.k); enter(); } }, 'امسح اللينك القديم من الموبايل ده') : null));
   });
@@ -368,7 +369,7 @@ function sheetPage() {
 }
 function loginPage() {
   nav(null);
-  show(h('div', { cls: 'pad' }, h('h1', {}, 'دخول المجلس'), START.loginUrl ? h('a', { cls: 'btn main', href: START.loginUrl }, 'ادخل بحساب جوجل') : h('div', { cls: 'card' }, 'لينك الدخول لسه مش مكتوب في الإعدادات.')));
+  show(h('div', { cls: 'pad' }, h('h1', {}, 'دخول المجلس'), START.loginUrl ? h('a', { cls: 'btn main', href: START.loginUrl }, 'ادخل بحساب جوجل') : h('div', { cls: 'card' }, 'لينك الدخول لسه مش مكتوب في الإعدادات.'), IDS.ks.length ? h('button', { cls: 'btn', on: enter }, 'افتح شقتي') : null));
 }
 function boardHome() {
   nav(BRD, 'الرئيسية');

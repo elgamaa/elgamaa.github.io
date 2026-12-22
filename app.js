@@ -77,15 +77,18 @@ function checkPending() {
     else if (p['الرئيسية'] > was['الرئيسية']) toast('فيه عهدة مستنية تأكيدك', boardHome);
   }, function () {});
 }
-function toast(text, go) {
-  var t = h('button', { cls: 'toast', role: 'alert', on: function () { t.remove(); go(); } }, text + '. دوس عشان تشوف');
+function toast(text, go, good) {
+  var t = h('button', { cls: 'toast', style: good ? 'background:var(--ok)' : null, role: 'alert', on: function () { t.remove(); go(); } }, text + '. دوس عشان تشوف');
   document.body.append(t); setTimeout(function () { t.remove(); }, 15000);
 }
 setInterval(function () { checkPending(); }, 60000);
 document.addEventListener('visibilitychange', function () { if (Date.now() - PENDAT > 10000) checkPending(); });
 
 /* ===== مين فاتح؟ المفاتيح بتتحفظ على الموبايل ده بس ===== */
-var IDS = { ks: [], s: '' };
+var IDS = { ks: [], s: '', wait: [] };
+function clean(o) { o.wait = Array.isArray(o.wait) ? o.wait : []; return o; }
+function digits(v) { return String(v).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }); }
+function newKey() { return Array.from(crypto.getRandomValues(new Uint8Array(32)), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
 function saveIds() { try { localStorage.setItem('ids', JSON.stringify(IDS)); } catch (e) {} carry(); }
 function useKey(k) { auth = { k: k, s: '' }; REVIEWER = false; IDS.last = k; saveIds(); }
 function useBoard() { auth = { k: '', s: IDS.s }; REVIEWER = false; IDS.last = 'board'; saveIds(); }
@@ -101,24 +104,28 @@ function askOut() {
 function sync() {
   if (document.hidden || !READY) return;
   try { var o = JSON.parse(localStorage.getItem('ids')); if (!o || !Array.isArray(o.ks)) return;
-    var id = function (x) { return x.s + x.ks.map(function (y) { return y.k; }).join(); };
+    var id = function (x) { return x.s + x.ks.concat(x.wait).map(function (y) { return y.k; }).join(); }; clean(o);
     if (id(o) !== id(IDS)) { IDS = o; REVIEWER = false; auth = { k: '', s: '' }; enter(); } } catch (e) {}
 }
 var READY = false;
 document.addEventListener('visibilitychange', sync); window.addEventListener('focus', sync); window.addEventListener('storage', sync);
 function dropKey(k) { IDS.ks = IDS.ks.filter(function (x) { return x.k !== k; }); auth.k = ''; saveIds(); }
 function enter() {
+  if (IDS.wait.length) checkWait();
   if (IDS.s && (IDS.last === 'board' || !IDS.ks.length)) { useBoard(); return enterStaff(); }
   if (IDS.ks.length) { useKey(IDS.ks.some(function (x) { return x.k === IDS.last; }) ? IDS.last : IDS.ks[0].k); return myPage(); }
+  if (IDS.wait.length) return waitPage();
+  if (!INSTALLED && !IDS.skip) return installPage('حسابات ' + START.building, joinPage);
   joinPage();
 }
 /* زراير ثابتة فوق: الإدارة وكل شقة. بتظهر بس للي عنده أكتر من مكان، أو اللي في المجلس */
 function switcher() {
-  if (!IDS.s && IDS.ks.length < 2) return null;
+  if (!IDS.s && IDS.ks.length + IDS.wait.length < 2) return null;
   function tab(text, on, go) { return h('button', { 'aria-current': on ? 'page' : null, on: go }, text); }
   var o = IDS.ks.map(function (x) { return tab(x.label || 'شقتي', auth.k === x.k, function () { useKey(x.k); myPage(); }); });
   if (IDS.s) o.unshift(tab('إدارة العمارة', !auth.k, function () { useBoard(); enterStaff(); }));
-  if (!IDS.ks.length) o.push(tab('ضيف شقتي', false, addFlat));
+  IDS.wait.forEach(function (x) { o.push(tab(uName(x.unit) + ' (مستنية)', false, waitPage)); });
+  if (!IDS.ks.length && !IDS.wait.length) o.push(tab('ضيف شقتي', false, addFlat));
   return h('div', { cls: 'switch' }, h('div', {}, o));
 }
 /* عضو المجلس بيربط شقته من هنا على طول: يكتب الرقم، يدوس على اسمه، وخلاص */
@@ -155,7 +162,7 @@ var INSTALLED = navigator.standalone === true || matchMedia('(display-mode: stan
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); PROMPT = e; document.dispatchEvent(new Event('canInstall')); });
 /* الآيفون بيدي الأيقونة مساحة تخزين لوحدها، فلازم المفتاح يفضل في العنوان وقت الإضافة. غير كده بنشيله من العنوان. */
 function carry() {
-  var q = IDS.ks.map(function (x) { return 'k=' + x.k; }); if (IDS.s) q.push('s=' + IDS.s);
+  var q = IDS.ks.map(function (x) { return 'k=' + x.k; }); IDS.wait.forEach(function (x) { q.push('w=' + x.k + '.' + x.unit); }); if (IDS.s) q.push('s=' + IDS.s);
   history.replaceState(history.state, '', location.pathname + (IOS && !INSTALLED && q.length ? '#' + q.join('&') : ''));
 }
 function icon(d) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -210,7 +217,7 @@ function myPage() {
     }))));
     if (a.due > 0 && a.instapay) body.append(h('div', { cls: 'card' }, h('strong', {}, 'تدفع إزاي؟'), h('div', {}, 'كاش لأي حد من المجلس، أو إنستاباي على ', h('b', { dir: 'ltr' }, a.instapay))));
     if (a.payments.length) body.append(paymentsList(a.payments));
-    if (a.y26) body.append(year26(a.y26)); body.append(reviewBox(a)); var inst = installLink('ثبّت الأبلكيشن', myPage); if (inst) body.append(inst);
+    if (a.y26) body.append(year26(a.y26)); body.append(reviewBox(a)); if (!IDS.s) body.append(h('button', { cls: 'btn', on: function () { joinPage(true); } }, 'ضيف شقة تانية')); var inst = installLink('ثبّت الأبلكيشن', myPage); if (inst) body.append(inst);
     show(switcher() || '', h('div', { cls: 'top' }, h('h1', {}, a.label), head), body);
   });
 }
@@ -313,21 +320,64 @@ function whoPage() {
   });
 }
 
-/* ===== طلب لينك ===== */
-function joinPage() {
-  nav(null);
-  var err = errBox(), u = h('input', { list: 'units', inputmode: 'numeric', autocomplete: 'off', placeholder: 'مثلاً 504' }), n = h('input', { autocomplete: 'name', maxlength: 60 }),
-    p = h('input', { inputmode: 'tel', dir: 'ltr', autocomplete: 'tel', placeholder: '01xxxxxxxxx' }), k = select(['مالك', 'مستأجر']), m = h('input', { type: 'email', dir: 'ltr', autocomplete: 'email', maxlength: 120 });
-  var isShop = select([['', 'شقة'], ['S', 'محل']]);
-  show(h('div', { cls: 'pad' }, h('div', {}, h('h1', {}, 'ادخل على حساب وحدتك'), h('div', { cls: 'muted', style: 'font-size:16px' }, 'املا البيانات، والمجلس هيراجعها ويبعتلك لينك خاص بوحدتك على واتساب.')),
-    h('div', { cls: 'stack' }, h('div', { cls: 'two' }, field('النوع', isShop), field('الرقم', u)), field('الاسم', n), field('رقم الواتساب', p), field('إنت', k), field('الإيميل (اختياري)', m), err,
+/* ===== أول مرة: يكتب شققه مرة واحدة، وبعدها الموبايل بيستنى الموافقة ويفتح لوحده ===== */
+function joinPage(more) {
+  more = more === true; nav(more ? RES : null); if (more) deep(true);
+  var err = errBox(), me = IDS.me || {}, rows = [], box = h('div', { cls: 'stack' });
+  var n = h('input', { autocomplete: 'name', maxlength: 60, value: me.name || '' }), p = h('input', { inputmode: 'tel', dir: 'ltr', autocomplete: 'tel', placeholder: '01xxxxxxxxx', value: me.phone || '' }), k = select([['مالك', 'مالك'], ['مستأجر', 'مستأجر']], me.kind || 'مالك');
+  function addRow(focus) {
+    var first = !rows.length, u = h('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'مثلاً 504' }), t = select([['', 'شقة'], ['S', 'محل']]), one = { get: function () { return t.value + digits(u.value).trim(); } };
+    var el = h('div', {}, h('div', { cls: 'two' }, field('النوع', t), field('الرقم', u)), first ? null : h('button', { cls: 'flat', on: function () { rows.splice(rows.indexOf(one), 1); el.remove(); } }, 'شيل دي'));
+    rows.push(one); box.append(el); if (focus) u.focus();
+  }
+  addRow();
+  show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, more ? 'ضيف شقة تانية' : 'شقتك رقم كام؟'), more ? h('button', { cls: 'btn', style: 'width:auto', on: enter }, 'رجوع') : null),
+    h('div', { cls: 'muted', style: 'font-size:16px' }, more ? 'المجلس هيوافق، وهتظهر فوق جنب شقتك.' : 'اكتبها مرة واحدة بس. أول ما المجلس يوافق، حسابك هيفتح هنا لوحده.'),
+    h('div', { cls: 'stack' }, box, h('button', { cls: 'btn', on: function () { if (rows.length < 8) addRow(true); } }, '+ عندي شقة تانية'), field('الاسم', n), field('رقم الواتساب', p), field('إنت', k), err,
       action('ابعت الطلب', 'main', function () {
-        var num = u.value.trim().replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
-        return call('requestLink', { unit: isShop.value + num, name: n.value, phone: p.value, kind: k.value, email: m.value }).then(function () {
-          show(h('div', { cls: 'pad' }, h('div', { cls: 'card' }, h('h1', { cls: 'ok' }, 'طلبك وصل للمجلس'), 'أول ما يتوافق عليه، هيجيلك اللينك على واتساب. احفظه وما تبعتوش لحد.')));
+        var units = rows.map(function (x) { return x.get(); }).filter(function (x) { return x && x !== 'S'; }), bad = units.filter(function (x) { return START.units.indexOf(x) < 0; })[0];
+        var had = units.filter(function (x) { return IDS.wait.some(function (w) { return w.unit === x; }) || IDS.ks.some(function (y) { return y.label === uName(x); }); })[0];
+        if (!units.length) { err.textContent = 'اكتب رقم الشقة.'; return; }
+        if (bad) { err.textContent = uName(bad) + ' مش موجودة عندنا. راجع الرقم.'; return; }
+        if (had) { err.textContent = uName(had) + ' مضافة عندك أصلاً.'; return; }
+        var items = units.map(function (x) { return { unit: x, k: newKey() }; });
+        return call('requestLink', { items: items, name: n.value, phone: p.value, kind: k.value }).then(function () {
+          IDS.me = { name: n.value.trim(), phone: digits(p.value).trim(), kind: k.value }; IDS.wait = IDS.wait.concat(items); saveIds(); waitPage();
         });
-      }, err)), pasteBox(), START.loginUrl ? h('a', { cls: 'muted', href: START.loginUrl }, 'دخول المجلس') : null));
+      }, err)), more ? null : pasteBox(), !more && START.loginUrl ? h('a', { cls: 'muted', href: START.loginUrl }, 'دخول المجلس') : null));
 }
+function waitPage() {
+  nav(IDS.ks.length && auth.k ? RES : null); if (IDS.ks.length || IDS.s) deep(true);
+  var no = IDS.wait.filter(function (x) { return x.no; }), yes = IDS.wait.filter(function (x) { return !x.no; }), err = errBox();
+  function names(l) { return l.map(function (x) { return uName(x.unit); }).join('، '); }
+  show(h('div', { cls: 'pad', id: 'waiting' }, h('div', { cls: 'hero' }, h('img', { src: 'icon-192.png', alt: '' }), h('h1', {}, yes.length ? 'طلبك عند المجلس' : 'المجلس ما وافقش')),
+    yes.length ? h('div', { cls: 'card', style: 'text-align:center;font-size:17px' }, h('strong', {}, names(yes)), h('div', {}, 'أول ما يوافقوا، هتفتح هنا لوحدها. مش محتاج تكتب حاجة تاني.')) : null,
+    no.length ? h('div', { cls: 'card warn' }, 'ما اتوافقش على ' + names(no) + '. كلّم المجلس، أو راجع البيانات وابعت تاني.') : null,
+    yes.length ? h('button', { cls: 'btn', on: function () { checkWait(true); } }, 'شوف الرد دلوقتي') : null, err,
+    IDS.ks.length || IDS.s ? h('button', { cls: 'btn', on: function () { dropNo(); enter(); } }, 'رجوع') : null,
+    action(yes.length ? 'غلطت في البيانات؟ الغي وابعت تاني' : 'ابعت طلب جديد', yes.length ? 'bad' : 'main', function () {
+      return call('cancelRequest', { ks: IDS.wait.map(function (x) { return x.k; }) }).then(function () { IDS.wait = []; saveIds(); joinPage(IDS.ks.length > 0); });
+    }, err)));
+}
+function dropNo() { IDS.wait = IDS.wait.filter(function (x) { return !x.no; }); saveIds(); }
+var ASKING = false;
+function checkWait(say) {
+  var list = IDS.wait.filter(function (x) { return !x.no; }); if (!list.length || ASKING) return; ASKING = true;
+  call('requestState', { ks: list.map(function (x) { return x.k; }) }).then(function (st) {
+    ASKING = false; var opened = [], changed = false;
+    list.forEach(function (x, i) {
+      if (st[i] === 'open') { opened.push(x); IDS.wait = IDS.wait.filter(function (y) { return y.k !== x.k; }); IDS.ks.push({ k: x.k, label: uName(x.unit) }); changed = true; }
+      else if (st[i] !== 'wait') { x.no = true; changed = true; }
+    });
+    var here = document.getElementById('waiting');
+    if (changed) { if (opened.length && here) IDS.last = opened[0].k; saveIds(); }
+    if (opened.length && here) return enter();
+    if (opened.length) return toast(opened.map(function (x) { return uName(x.unit); }).join(' و') + ' اتفتحت', function () { useKey(opened[0].k); myPage(); }, true);
+    if (changed && here) waitPage(); else if (say === true && here) here.querySelector('.err').textContent = 'لسه ما ردوش. هيفتح لوحده أول ما يوافقوا.';
+  }, function (e) { ASKING = false; var here = document.getElementById('waiting'); if (say === true && here) here.querySelector('.err').textContent = e.message; });
+}
+setInterval(function () { if (!document.hidden && IDS.wait.length) checkWait(); }, 20000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden && READY && IDS.wait.length) checkWait(); });
 
 /* ===== المجلس ===== */
 var BRD = [['الرئيسية', boardHome], ['الطلبات', reqPage], ['الشقق', managePage], ['المتأخرين', latePage]];
@@ -450,6 +500,10 @@ function cancelPage(r) {
   formPage('إلغاء إيصال ' + r.receipt, h('div', { cls: 'card' }, r.type + (r.unit ? ' ' + uName(r.unit) : '') + ' بمبلغ ' + money(r.amount) + ' جنيه. الإيصال هيفضل موجود، وهتتسجل حركة عكسه.'), field('السبب', w), err,
     action('إلغي الإيصال', 'bad', function () { return call('cancel', { req: req, receipt: r.receipt, why: w.value }).then(boardHome); }, err));
 }
+function openedPage(r, name) {
+  subPage('اتفتحت لـ' + name, reqPage, h('div', { cls: 'card' }, 'أول ما يفتح الأبلكيشن هيلاقي حسابه. مش محتاج لينك.'), h('a', { cls: 'btn main', href: r.wa, target: '_blank', rel: 'noopener' }, 'قوله على واتساب إنها اتفتحت'));
+  nav(BRD, 'الطلبات');
+}
 function linkReady(r, name, back) {
   PENDAT = 0;
   var go = back || reqPage;
@@ -462,12 +516,24 @@ function reqPage() {
   load('requests', {}, function (d) {
     var body = h('div', { cls: 'pad' }, h('h1', {}, 'طلبات الدخول'));
     if (!d.waiting.length) body.append(h('div', { cls: 'card' }, 'مفيش طلبات مستنية.'));
-    d.waiting.forEach(function (r) {
-      var err = errBox();
-      body.append(h('div', { cls: 'card stack' }, h('div', { cls: 'row' }, h('strong', { style: 'font-size:18px' }, uName(r.unit)), h('span', { cls: 'muted' }, r.kind + '، ' + r.at)), h('div', {}, r.name + '، ', h('a', { href: 'tel:+' + r.phone, dir: 'ltr', target: '_blank' }, '+' + r.phone), r.email ? h('div', { dir: 'ltr', style: 'text-align:right' }, r.email) : null),
-        r.has.length ? h('div', { cls: 'card warn' }, 'الوحدة دي ليها لينك شغال مع: ' + r.has.join('، ') + '. لو ده ساكن جديد بدله، دوس «ساكن جديد». لو من نفس البيت، دوس «موافقة».') : null,
-        h('div', { cls: 'two' }, action('موافقة', 'main', function () { return call('answerRequest', { id: r.id, approve: true }).then(function (x) { linkReady(x, r.name); }); }, err),
-          action('رفض', 'bad', function () { return call('answerRequest', { id: r.id, approve: false }).then(function () { PENDAT = 0; reqPage(); }); }, err)), r.has.length ? action('ساكن جديد، واقفل القديم', '', function () { return call('answerRequest', { id: r.id, approve: true, replace: true }).then(function (x) { linkReady(x, r.name); }); }, err) : null, HOME && HOME.me.role === 'مسؤول' ? action('موافقة، ويراجع كشف 2026 كمان', '', function () { return call('answerRequest', { id: r.id, approve: true, reviewer: true }).then(function (x) { linkReady(x, r.name); }); }, err) : null, err));
+    var groups = {}, order = [];
+    d.waiting.forEach(function (r) { if (!groups[r.group]) { groups[r.group] = []; order.push(r.group); } groups[r.group].push(r); });
+    if (PEND) { PEND['الطلبات'] = order.length; badges(); }
+    order.forEach(function (g) {
+      var list = groups[g], r = list[0], many = list.length > 1, err = errBox(), own = list.every(function (x) { return x.own; });
+      var ticks = list.map(function (x) { var c = h('input', { type: 'checkbox' }); c.checked = true; return { id: x.id, box: c, el: h('label', { cls: 'check' }, c, uName(x.unit)) }; });
+      function send(more) { return function () {
+        var ids = ticks.filter(function (x) { return !many || x.box.checked; }).map(function (x) { return x.id; }); if (!ids.length) { err.textContent = 'اختار شقة واحدة على الأقل.'; return; }
+        return call('answerRequest', Object.assign({ ids: ids, approve: true }, more)).then(function (x) { PENDAT = 0; if (more.approve === false) return reqPage(); if (x.opened) return openedPage(x, r.name); linkReady(x, r.name); });
+      }; }
+      var has = list.filter(function (x) { return x.has.length; });
+      body.append(h('div', { cls: 'card stack' }, h('div', { cls: 'row' }, h('strong', { style: 'font-size:18px' }, r.name), h('span', { cls: 'muted' }, r.kind)), h('div', { cls: 'row' }, h('a', { href: 'tel:+' + r.phone, dir: 'ltr', target: '_blank' }, '+' + r.phone), h('span', { cls: 'muted' }, r.at)),
+        many ? h('div', {}, ticks.map(function (x) { return x.el; })) : h('strong', {}, uName(r.unit)),
+        has.length ? h('div', { cls: 'card warn' }, has.map(function (x) { return uName(x.unit) + ' عليها: ' + x.has.join('، ') + '. '; }), 'لو ده ساكن جديد بدله، دوس «ساكن جديد». لو من نفس البيت، دوس «موافقة».') : h('div', { cls: 'muted' }, 'اتأكد إن الاسم والرقم بتوع الساكن قبل ما توافق.'),
+        h('div', { cls: 'two' }, action(many ? 'وافق على المختار' : 'موافقة', 'main', send({}), err), action('رفض', 'bad', send({ approve: false }), err)),
+        has.length ? action('ساكن جديد، واقفل القديم', '', send({ replace: true }), err) : null,
+        HOME && HOME.me.role === 'مسؤول' ? action('موافقة، ويراجع كشف 2026 كمان', '', send({ reviewer: true }), err) : null,
+        own ? action('مش متأكد؟ ابعتله اللينك على واتساب', '', send({ viaWa: true }), err) : null, err));
     });
     show(body);
   });
@@ -618,6 +684,7 @@ function latePage() {
 function open_(hash) {
   var got = hash.split('&').map(function (x) { return x.split('='); }), get = function (n) { return got.filter(function (x) { return x[0] === n; }).map(function (x) { return decodeURIComponent(x[1] || ''); }); }, hex = /^[a-f0-9]{64}$/;
   get('k').filter(function (k) { return hex.test(k); }).forEach(function (k) { if (!IDS.ks.some(function (x) { return x.k === k; })) IDS.ks.push({ k: k }); IDS.last = k; });
+  get('w').forEach(function (w) { var m = /^([a-f0-9]{64})\.(S?\d{1,4})$/.exec(w); if (m && !IDS.ks.concat(IDS.wait).some(function (x) { return x.k === m[1]; })) IDS.wait.push({ k: m[1], unit: m[2] }); });
   get('s').filter(function (s) { return hex.test(s); }).forEach(function (s) { IDS.s = IDS.s || s; });
   saveIds();
   var t = get('ticket')[0], v = get('invite')[0];
@@ -628,7 +695,7 @@ function open_(hash) {
   enter();
 }
 (function begin() {
-  try { var o = JSON.parse(localStorage.getItem('ids')); if (o && Array.isArray(o.ks)) IDS = o; } catch (e) {}
+  try { var o = JSON.parse(localStorage.getItem('ids')); if (o && Array.isArray(o.ks)) IDS = clean(o); } catch (e) {}
   var hash = location.hash.slice(1); if (/(ticket|invite)=/.test(hash)) carry();
   show(h('div', { cls: 'pad' }, h('p', {}, 'بيفتح...')));
   call('start').then(function (s) { START = s; READY = true; open_(hash); hash = ''; }, function (e) { show(h('div', { cls: 'pad' }, h('div', { cls: 'card warn' }, e.message), h('button', { cls: 'btn', on: function () { begin(); } }, 'جرّب تاني'))); });

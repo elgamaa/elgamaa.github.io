@@ -199,7 +199,8 @@ function resNav(cur) { nav(auth.k ? (REVIEWER ? RES.concat([REVN[0]]) : RES) : R
 
 function myPage() {
   resNav('حسابي');
-  load('myUnit', {}, function (a) {
+  load('myUnit', { ks: IDS.s ? [] : IDS.ks.map(function (x) { return x.k; }) }, function (a) {
+    if (a.board && !IDS.s) call('claimBoard', { ks: IDS.ks.map(function (x) { return x.k; }) }).then(function (r) { IDS.s = r.s; IDS.last = auth.k; saveIds(); if (auth.k) myPage(); toast('بقيت في إدارة العمارة', function () { useBoard(); enterStaff(); }, true); }, function () {});
     IDS.ks.forEach(function (x) { if (x.k === auth.k) x.label = a.label; }); saveIds();
     if (!INSTALLED && !IDS.skip && !IDS.asked) { IDS.asked = true; saveIds(); return installPage('أهلاً ب' + a.label, myPage); }
     REVIEWER = !!a.reviewer; resNav('حسابي');
@@ -333,12 +334,13 @@ function joinPage(more) {
   addRow();
   show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, more ? 'ضيف شقة تانية' : 'شقتك رقم كام؟'), more ? h('button', { cls: 'btn', style: 'width:auto', on: enter }, 'رجوع') : null),
     h('div', { cls: 'muted', style: 'font-size:16px' }, more ? 'المجلس هيوافق، وهتظهر فوق جنب شقتك.' : 'اكتبها مرة واحدة بس. أول ما المجلس يوافق، حسابك هيفتح هنا لوحده.'),
-    h('div', { cls: 'stack' }, box, h('button', { cls: 'btn', on: function () { if (rows.length < 8) addRow(true); } }, '+ عندي شقة تانية'), field('الاسم', n), field('رقم الواتساب', p), field('إنت', k), err,
+    h('div', { cls: 'stack' }, box, h('button', { cls: 'btn', on: function () { if (rows.length < 8) addRow(true); } }, '+ عندي شقة تانية'), field('الاسم (الأول والتاني)', n), field('رقم الواتساب', p), field('إنت', k), err,
       action('ابعت الطلب', 'main', function () {
         var units = rows.map(function (x) { return x.get(); }).filter(function (x) { return x && x !== 'S'; }), bad = units.filter(function (x) { return START.units.indexOf(x) < 0; })[0];
         var had = units.filter(function (x) { return IDS.wait.some(function (w) { return w.unit === x; }) || IDS.ks.some(function (y) { return y.label === uName(x); }); })[0];
         if (!units.length) { err.textContent = 'اكتب رقم الشقة.'; return; }
         if (bad) { err.textContent = uName(bad) + ' مش موجودة عندنا. راجع الرقم.'; return; }
+        if (n.value.trim().split(/\s+/).filter(function (w) { return w.length > 1; }).length < 2) { err.textContent = 'اكتب اسمك الأول والتاني على الأقل.'; n.focus(); return; }
         if (had) { err.textContent = uName(had) + ' مضافة عندك أصلاً.'; return; }
         var items = units.map(function (x) { return { unit: x, k: newKey() }; });
         return call('requestLink', { items: items, name: n.value, phone: p.value, kind: k.value }).then(function () {
@@ -580,6 +582,7 @@ function unitPage(unit) {
       p.length ? pickBtn('مش عارف يدخل', 'ابعتله لينك جديد، والقديم يقفل', function () { who('مش عارف يدخل', function (x) { renewPage(x, here); }); }) : null,
       p.length ? pickBtn('رقمه أو اسمه اتغيّر', null, function () { who('رقمه أو اسمه اتغيّر', function (x) { personPage(x, here); }); }) : null,
       pickBtn(p.length ? 'ضيف حد تاني على نفس الشقة' : 'ضيف الساكن', p.length ? 'زي الزوجة، أو المالك مع المستأجر' : 'واعمله لينك وابعته على واتساب', function () { residentPage(a, false, here); }),
+      MANAGE && MANAGE.me.role === 'مسؤول' && p.some(function (x) { return !x.member; }) ? pickBtn('ضيفه للمجلس', 'يظهر عنده زرار إدارة العمارة', function () { var l = p.filter(function (x) { return !x.member; }); if (l.length === 1) return promotePage(l[0], here); subPage('ضيفه للمجلس', here, h('div', {}, 'مين فيهم؟'), l.map(function (x) { return pickBtn(x.name, x.kind + '، ' + x.phone, function () { promotePage(x, here); }); })); }) : null,
       pickBtn('الصيانة اتغيرت أو اتعفى', null, function () { ratePage(a, here); }));
   });
 }
@@ -615,14 +618,20 @@ function ratePage(a, back) {
     action('احفظ', 'main', function () { return call('setRates', { unit: a.unit, bld: b.value, elev: e.value, from: from.value, free: !!f.value }).then(back); }, err));
 }
 var ROLES = [['عضو', 'عضو: يسجل فلوس ويدير الشقق'], ['مراجع', 'مراجع: يراجع كشف 2026 بس'], ['مسؤول', 'مسؤول: كل حاجة، ويضيف أعضاء']];
+function promotePage(x, back) {
+  var err = errBox(), r = select(ROLES, 'عضو');
+  subPage('ضيف ' + x.name + ' للمجلس', back, field('يقدر يعمل إيه؟', r), h('div', { cls: 'card' }, 'مش محتاج دعوة ولا لينك. أول ما يفتح الأبلكيشن، هيلاقي زرار «إدارة العمارة» جنب شقته.'), err,
+    action('ضيفه للمجلس', 'main', function () { return call('promote', { id: x.id, role: r.value }).then(managePage); }, err));
+}
 function memberPage(m) {
   var err = errBox(), n = h('input', { maxlength: 40, value: m ? m.name : '' }), p = h('input', { inputmode: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx', value: m && m.phone ? '+' + m.phone : '' }), r = select(ROLES, m ? m.role : 'عضو');
-  function save(on) { return function () { return call('saveMember', { name: m ? m.name : n.value, phone: p.value, role: r.value, on: on, isNew: !m }).then(function (x) {
-    if (!on) return managePage();
+  function save(on, quiet) { return function () { return call('saveMember', { name: m ? m.name : n.value, phone: p.value, role: r.value, on: on, isNew: !m, quiet: quiet }).then(function (x) {
+    if (!on || quiet) return managePage();
     subPage('الدعوة جاهزة', managePage, h('div', { cls: 'card' }, 'ابعتها دلوقتي لـ' + (m ? m.name : n.value) + '. بتشتغل مرة واحدة، ولمدة يومين.'), h('a', { cls: 'btn main', href: x.wa, target: '_blank', rel: 'noopener' }, 'ابعت الدعوة على واتساب'));
   }); }; }
   subPage(m ? m.name : 'ضيف حد جديد', managePage, m ? null : field('الاسم', n), field('رقم الواتساب', p), field('يقدر يعمل إيه؟', r), m ? h('div', { cls: 'muted' }, 'الاسم ثابت عشان الفلوس متسجلة بيه.') : null, err,
-    action(m ? 'احفظ واعمل دعوة جديدة' : 'ضيفه واعمل الدعوة', 'main', save(true), err), m && m.on ? action('وقّفه', 'bad', save(false), err) : null);
+    m ? action('احفظ', 'main', save(true, true), err) : h('div', { cls: 'muted' }, 'لو ساكن معاه الأبلكيشن، ضيفه من صفحة شقته من غير دعوة.'),
+    action(m ? 'اعمله دعوة جديدة' : 'ضيفه واعمل الدعوة', m ? '' : 'main', save(true), err), m && m.on ? action('وقّفه', 'bad', save(false), err) : null);
 }
 function revPage() {
   nav(BRD, 'مراجعة');

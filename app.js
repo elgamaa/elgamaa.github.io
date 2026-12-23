@@ -471,35 +471,76 @@ function enterStaff() {
 function sheetPage() {
   if (auth.k) resNav('كشف 2026'); else nav(REVIEWER ? REVN : BRD, REVIEWER ? 'كشف 2026' : null);
   load('sheet26', {}, function (d) {
-    var box = h('div', { cls: 'stack' }), prog = h('span', { cls: 'muted' }), mode = 'ask', tabs = h('div', { cls: 'two' });
-    function left() { return d.rows.filter(function (r) { return !r.mark; }); }
+    var LATER = 'مأجل', box = h('div', { cls: 'stack' }), prog = h('span', { cls: 'muted' }), mode = '', tabs = h('div', { cls: 'chips wrap' }), opened = '', sure = false;
+    var asks = d.rows.filter(function (r) { return r.ask; }), plain = d.rows.filter(function (r) { return !r.ask; });
+    function todo(list) { return list.filter(function (r) { return !r.mark; }); }
+    function later() { return d.rows.filter(function (r) { return r.mark === LATER; }); }
+    function noState() { return d.groups.filter(function (g) { return !g.state; }); }
+    function myCash() { return d.cash.filter(function (c) { return c.name === d.me; })[0]; }
+    function name(u) { return /^(S?\d)/.test(u) ? uName(u) : u; }
     function draw() {
-      prog.textContent = 'اتراجع ' + (d.rows.length - left().length) + ' من ' + d.rows.length;
-      var ask = d.rows.filter(function (r) { return r.ask; }), plain = d.rows.filter(function (r) { return !r.ask; });
-      tabs.replaceChildren(tab('ask', 'محتاجة ردك (' + ask.filter(function (r) { return !r.mark; }).length + ')'), tab('plain', 'الباقي (' + plain.filter(function (r) { return !r.mark; }).length + ')'));
-      box.replaceChildren.apply(box, (mode === 'ask' ? ask : plain).map(card));
+      var all = d.rows.length + d.groups.length, left = todo(d.rows).length + later().length + noState().length;
+      prog.textContent = 'اتراجع ' + (all - left) + ' من ' + all;
+      if (!mode) mode = todo(asks).length ? 'ask' : noState().length ? 'miss' : todo(plain).length ? 'plain' : 'end';
+      tabs.replaceChildren(tab('ask', 'أسئلة (' + todo(asks).length + ')'), tab('miss', 'مش في الكشف (' + noState().length + ')'), tab('plain', 'واضح (' + todo(plain).length + ')'), tab('end', 'الآخر (' + (later().length + (myCash() ? 0 : 1)) + ')'));
+      box.replaceChildren.apply(box, { ask: askList, miss: missList, plain: plainList, end: endList }[mode]());
     }
-    function tab(m, text) { return h('button', { cls: 'btn' + (mode === m ? ' main' : ''), 'aria-pressed': String(mode === m), on: function () { mode = m; draw(); } }, text); }
+    function tab(m, text) { return h('button', { 'aria-current': mode === m ? 'true' : null, on: function () { mode = m; opened = ''; sure = false; draw(); } }, text); }
+    function info(text) { return h('div', { cls: 'muted' }, text); }
+    function askList() {
+      var open = todo(asks), done = asks.filter(function (r) { return r.mark && r.mark !== LATER; });
+      return [open.length ? null : info('خلصت الأسئلة. اللي أجّلته في «الآخر».')].concat(open.map(card), done.length ? h('h2', {}, 'رديت عليها') : null, done.map(card)).filter(Boolean);
+    }
+    function missList() {
+      return [info('شقق مش مكتوبة في كشف 2026 خالص. دوس على حالتها.')].concat(d.groups.map(function (g) {
+        var err = errBox();
+        return h('div', { cls: 'card stack' }, h('div', {}, h('strong', { style: 'font-size:18px' }, g.units.length > 1 ? 'شقق ' + g.units.join('، ') : uName(g.units[0])), g.units.length > 1 ? info(g.units.length + ' شقق باسم مالك واحد') : null),
+          h('div', { cls: 'three' }, ['مقفولة', 'ساكنة وما بتدفعش', 'مش عارف'].map(function (s) { return action(s, g.state === s ? 'main' : '', function () { return call('state26', { units: g.units, state: s }).then(function () { g.state = s; draw(); }); }, err); })), err);
+      }));
+    }
+    function until(r) {
+      function one(range) { var x = range.split('-'); return (x[0] === '1' ? '' : 'من ' + MONTHS[x[0] - 1] + ' ') + 'لحد ' + MONTHS[x[1] - 1]; }
+      if (r.bm && r.em && r.bm !== r.em) return 'عمارة ' + one(r.bm) + '، أسانسير ' + one(r.em);
+      return r.bm || r.em ? one(r.bm || r.em) : r.bld || r.elev ? '' : 'مفيش دفع';
+    }
+    function plainList() {
+      var open = todo(plain), err = errBox();
+      return [info('دوس على الشقة لو فيها غلط، أو عايز تأجلها.'), h('div', { cls: 'card' }, plain.map(function (r) {
+        if (opened === r.unit) return h('div', { style: 'padding:6px 0' }, card(r));
+        return h('button', { cls: 'item', on: function () { opened = r.unit; draw(); } }, h('div', {}, h('strong', {}, name(r.unit)), info([until(r), r.bld ? 'عمارة ' + money(r.bld) : '', r.elev ? 'أسانسير ' + money(r.elev) : ''].filter(Boolean).join('، '))), badge(r));
+      })), open.length ? sure ? h('div', { cls: 'card warn stack' }, 'هتأكد إن الـ' + open.length + ' الباقيين مظبوطين. المتأجل واللي فيه غلط مش منهم.',
+        h('div', { cls: 'two' }, action('أيوه، مظبوطين', 'main', function () { return call('rest26', { units: open.map(function (r) { return r.unit; }) }).then(function (done) { open.forEach(function (r) { if (done.indexOf(r.unit) >= 0) r.mark = 'مظبوط'; }); sure = false; opened = ''; mode = ''; draw(); window.scrollTo(0, 0); }); }, err), h('button', { cls: 'btn', on: function () { sure = false; draw(); } }, 'استنى')), err)
+        : h('button', { cls: 'btn main', on: function () { sure = true; draw(); } }, 'الباقي كله مظبوط (' + open.length + ')') : null].filter(Boolean);
+    }
+    function badge(r) { return r.mark === LATER ? h('span', { cls: 'tag' }, 'متأجلة') : r.mark ? h('span', { cls: r.mark === 'غلط' ? 'due num' : 'ok num' }, r.mark === 'غلط' ? 'فيه غلط' : 'مظبوط') : null; }
+    function endList() {
+      var c = myCash() || {}, err = errBox(), b = amountInput(), e = amountInput(), list = later(), box2;
+      b.value = c.name ? c.bld : ''; e.value = c.name ? c.elev : '';
+      box2 = h('div', { cls: 'card stack' }, h('strong', { style: 'font-size:18px' }, 'معاك كام دلوقتي؟'), info('الفلوس الموجودة معاك فعلاً. لو مفيش اكتب 0.'), h('div', { cls: 'two' }, field('عمارة', b), field('أسانسير', e)),
+        action(c.name ? 'عدّل' : 'احفظ', 'main', function () { return call('cash26', { bld: b.value, elev: e.value }).then(sheetPageEnd); }, err), err,
+        d.cash.filter(function (x) { return x.name !== d.me; }).map(function (x) { return row(x.name, 'عمارة ' + money(x.bld) + '، أسانسير ' + money(x.elev)); }));
+      return [box2, h('h2', {}, 'متأجلة (' + list.length + ')'), list.length ? null : info('مفيش حاجة متأجلة.')].concat(list.map(card), list.length ? info('المتأجل يفضل «تحت المراجعة» وما بنطالبش الشقة بفلوس لحد ما ترد.') : null,
+        h('h2', {}, 'حساب الكشف'), d.funds.map(function (f) { return h('div', { cls: 'card list' }, h('div', { cls: 'row' }, h('strong', {}, 'صيانة ' + f.name)), row('رصيد من 2025', money(f.prev)), row('اتلم في 2026', money(f.got), 'ok'), row('اتصرف في 2026', money(f.spent), 'due'), h('div', { cls: 'row' }, h('strong', {}, f.left < 0 ? 'العجز' : 'المفروض يبقى فاضل'), h('strong', { cls: f.left < 0 ? 'due' : 'ok' }, money(Math.abs(f.left))))); }),
+        h('div', { cls: 'card' }, row('أقساط أسانسير اتلمت', money(d.inst))), h('button', { cls: 'btn', on: function () { buildingPage('2026-01'); } }, 'شوف المصروفات شهر بشهر'), auth.k || REVIEWER ? null : h('button', { cls: 'btn', on: unitsPage }, 'تعديل بيانات الوحدات')).filter(Boolean);
+    }
+    function sheetPageEnd() { return call('sheet26', {}).then(function (x) { d.cash = x.cash; draw(); }); }
     function months(label, amount, range) { var x = range ? range.split('-') : null; return amount ? row(label + (x ? '، ' + MONTHS[x[0] - 1] + (x[0] === x[1] ? '' : ' لـ' + MONTHS[x[1] - 1]) : ''), money(amount)) : null; }
     function card(r) {
-      var err = errBox(), say = h('input', { maxlength: 400, value: r.say }), open = false;
-      var form = h('div', { cls: 'stack', hidden: !r.ask || !!r.mark }, field(r.ask ? 'الإجابة' : 'إيه الصح؟', say));
-      function send(mark) { return function () { return call('mark26', { unit: r.unit, mark: mark, say: say.value }).then(function () { r.mark = mark; r.say = say.value; draw(); }); }; }
-      var c = h('div', { cls: 'card stack' }, h('div', { cls: 'row' }, h('strong', { style: 'font-size:18px' }, /^(S?\d)/.test(r.unit) ? uName(r.unit) : r.unit), r.mark ? h('span', { cls: r.mark === 'غلط' ? 'due' : 'ok' }, r.mark === 'غلط' ? 'فيه غلط' : 'مظبوط') : null),
-        h('div', { cls: 'muted' }, r.text ? 'المكتوب: ' + r.text : 'مفيش حاجة مكتوبة'), h('div', {}, months('عمارة', r.bld, r.bm), months('أسانسير', r.elev, r.em), r.inst ? row('قسط أسانسير', money(r.inst)) : null),
-        r.note ? h('div', { cls: 'muted' }, 'ملاحظتك: ' + r.note) : null, r.ask ? h('div', { cls: 'card warn' }, r.ask) : null, r.mark && r.say ? h('div', {}, r.say) : null, form, err);
-      if (r.mark) c.append(h('button', { cls: 'btn', on: function () { r.mark = ''; draw(); } }, 'غيّر رأيي'));
-      else c.append(h('div', { cls: 'two' }, r.ask ? null : action('مظبوط', 'main', send('مظبوط'), err),
-        r.ask ? action('ابعت الإجابة', 'main', send('مظبوط'), err) : h('button', { cls: 'btn bad', on: function (e) { if (form.hidden) { form.hidden = false; e.target.textContent = 'ابعت الغلط'; say.focus(); return; } e.target.disabled = true; send('غلط')().catch(function (x) { err.textContent = x.message; e.target.disabled = false; }); } }, 'فيه غلط')));
+      var err = errBox(), say = h('input', { maxlength: 400, value: r.draft != null ? r.draft : r.say }), open = !r.mark || r.mark === LATER;
+      say.addEventListener('input', function () { r.draft = say.value; });
+      var form = h('div', { cls: 'stack', hidden: !open || !(r.ask || r.bad) }, field(r.ask ? 'الإجابة' : 'إيه الصح؟', say));
+      function send(mark) { return function () { return call('mark26', { unit: r.unit, mark: mark, say: mark === 'مظبوط' && !r.ask ? '' : say.value }).then(function () { r.mark = mark; r.say = mark === 'مظبوط' && !r.ask ? '' : say.value; r.draft = null; r.bad = false; opened = ''; draw(); }); }; }
+      var c = h('div', { cls: mode === 'plain' ? 'stack' : 'card stack' }, h('div', { cls: 'row' }, h('strong', { style: 'font-size:18px' }, name(r.unit)), badge(r)),
+        info(r.text ? 'المكتوب: ' + r.text : 'مفيش حاجة مكتوبة'), h('div', {}, months('عمارة', r.bld, r.bm), months('أسانسير', r.elev, r.em), r.inst ? row('قسط أسانسير', money(r.inst)) : null),
+        r.note ? info('ملاحظتك: ' + r.note) : null, r.ask ? h('div', { cls: 'card warn' }, r.ask) : null, !open && r.say ? h('div', {}, r.say) : null, form, err);
+      if (!open) { c.append(h('button', { cls: 'btn', on: function () { r.mark = ''; draw(); } }, 'غيّر رأيي')); return c; }
+      if (r.ask) c.append(action('ابعت الإجابة', 'main', send('مظبوط'), err));
+      else c.append(h('div', { cls: 'two' }, action('مظبوط', r.bad ? '' : 'main', send('مظبوط'), err), r.bad ? action('ابعت الغلط', 'bad', send('غلط'), err) : h('button', { cls: 'btn bad', on: function () { r.bad = true; draw(); } }, 'فيه غلط')));
+      if (r.mark !== LATER) c.append(action('أجّلها للآخر', 'flat', send(LATER), err));
       return c;
     }
     draw();
-    show((!auth.k && REVIEWER && switcher()) || '', h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'كشف 2026'), prog),
-      d.funds.map(function (f) { return h('div', { cls: 'card list' }, h('div', { cls: 'row' }, h('strong', {}, 'صيانة ' + f.name)), row('رصيد من 2025', money(f.prev)), row('اتلم في 2026', money(f.got), 'ok'), row('اتصرف في 2026', money(f.spent), 'due'), h('div', { cls: 'row' }, h('strong', {}, f.left < 0 ? 'العجز' : 'الباقي'), h('strong', { cls: f.left < 0 ? 'due' : 'ok' }, money(Math.abs(f.left))))); }),
-      h('div', { cls: 'card' }, row('أقساط أسانسير اتلمت', money(d.inst))),
-      h('div', { cls: 'card' }, h('strong', {}, 'شقق مش في الكشف (' + d.missing.length + ')'), h('div', { cls: 'muted' }, d.missing.join('، '))),
-      h('button', { cls: 'btn', on: function () { buildingPage('2026-01'); } }, 'شوف المصروفات شهر بشهر'), tabs, box,
-      auth.k ? null : REVIEWER ? h('button', { cls: 'btn', on: askOut }, 'خروج') : h('button', { cls: 'btn', on: unitsPage }, 'تعديل بيانات الوحدات')));
+    show((!auth.k && REVIEWER && switcher()) || '', h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'كشف 2026'), prog), tabs, box, auth.k || !REVIEWER ? null : h('button', { cls: 'btn', on: askOut }, 'خروج')));
   });
 }
 function loginPage() {
@@ -513,7 +554,7 @@ function boardHome() {
     HOME = d; if (kept) d.today = localToday();
     var i = d.stages.indexOf(d.stage), stageErr = errBox();
     var phase = h('div', { cls: 'card stack' }, h('div', { cls: 'row' }, h('strong', {}, 'المرحلة: ' + d.stage), h('span', { cls: 'muted' }, 'اتراجع ' + d.checked + ' من ' + d.units.length)), h('div', { cls: 'bar' }, h('i', { style: 'width:' + Math.round(d.checked / d.units.length * 100) + '%' })),
-      row('كشف 2026: مظبوط ' + d.sheet.ok + '، غلط ' + d.sheet.bad, 'من ' + d.sheet.all),
+      row('كشف 2026: مظبوط ' + d.sheet.ok + '، غلط ' + d.sheet.bad + (d.sheet.later ? '، متأجل ' + d.sheet.later : ''), 'من ' + d.sheet.all),
       h('button', { cls: 'btn main', on: sheetPage }, 'راجع بيانات 2026'),
       d.me.role === 'مسؤول' && i < 2 ? h('button', { cls: 'btn', on: function () {
         formPage(i === 0 ? 'افتح للسكان' : 'خلّص المراجعة', h('div', { cls: 'card warn' }, i === 0 ? 'السكان هيراجعوا بيانات شققهم. اتراجع لحد دلوقتي ' + d.checked + ' من ' + d.units.length + '.' : '«مين دفع» هتظهر لكل اللي معاه لينك.'), stageErr,

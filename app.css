@@ -50,3 +50,7 @@ textarea{min-height:96px}
 #note{position:fixed;bottom:calc(76px + env(safe-area-inset-bottom));right:50%;transform:translateX(50%);max-width:calc(100% - 24px);background:var(--ink);color:#fff;border:0;border-radius:20px;padding:7px 16px;font-size:14px;z-index:4}
 .link{color:var(--deep);font-weight:500;text-decoration:underline;white-space:nowrap}
 .chips{display:flex;gap:8px}.chips button{flex:1;min-height:46px;border:1px solid var(--deep);border-radius:12px;background:#fff;color:var(--deep);font-size:15px;cursor:pointer;padding:6px}.chips button[aria-current]{background:var(--deep);color:#fff;font-weight:700}
+.chips.wrap{display:grid;grid-template-columns:1fr 1fr}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.three .btn{padding:8px 4px;font-size:15px}
+.tag{background:#FFF1D2;color:#4A2E00;border-radius:8px;padding:3px 10px;font-size:14px;font-weight:700;white-space:nowrap}
+.btn.flat{border:0;background:none;color:var(--deep);text-decoration:underline;font-weight:400;min-height:44px;padding:4px}

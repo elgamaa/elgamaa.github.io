@@ -223,15 +223,27 @@ function pasteBox(open) {
 var RES = [['حسابي', myPage], ['العمارة', function () { yearPage(); }], ['مين دفع', whoPage]];
 function resNav(cur) { nav(auth.k ? (REVIEWER ? RES.concat([REVN[0]]) : RES) : REVIEWER ? REVN : BRD, auth.k || REVIEWER ? cur : null); }
 
-/* كارت للمجلس بس فوق شقته: كشف 2026 لسه محتاج مراجعة. لو السؤال فشل، الشاشة بتكمّل عادي من غيره */
-var TODO = { left: 0, cash: false, at: 0 };
+/* المراجعة بابين، وكل واحد يختار اللي يعرف فيه */
+function reviewDoors(todo) {
+  function left(n) { return n ? 'فاضل ' + n : '✓ خلصت'; }
+  return h('div', { cls: 'stack' }, todo.acc ? pickBtn('مراجعة الحسابات', 'مين دفع ولحد إمتى. ' + left(todo.acc.left), function () { goReview('acc'); }) : null,
+    todo.data ? pickBtn('مراجعة الشقق', 'مقفولة ولا ساكنة، واسم صاحبها. ' + left(todo.data.left), function () { goReview('data'); }) : null);
+}
+function goReview(part) {
+  TODO.at = 0; if (!IDS.s || (IDS.role && !auth.k)) return sheetPage(part);
+  useBoard(); if (IDS.role) { REVIEWER = isRev(IDS.role); return sheetPage(part); }
+  call('me').then(function (m) { IDS.role = m.role; REVIEWER = isRev(m.role); saveIds(); sheetPage(part); }, function () { sheetPage(part); });
+}
+/* كارت للمجلس بس فوق شقته. لو السؤال فشل، الشاشة بتكمّل عادي من غيره */
+var TODO = { todo: null, at: 0 };
 function todoCard(a) {
   var box = h('div', { hidden: true }); if (!IDS.s || !a.reviewMode) return null;
-  function draw() { box.hidden = !(TODO.left || TODO.cash); if (!box.hidden) box.replaceChildren(h('div', { cls: 'card warn stack' }, h('strong', { style: 'font-size:18px' }, 'مطلوب منك: مراجعة 2026'), h('div', {}, [TODO.left ? 'فاضل ' + TODO.left + ' رد' : '', TODO.cash ? 'وتكتب معاك كام دلوقتي' : ''].filter(Boolean).join('، ').replace(/^و/, '') + '. تقدر تعمل جزء وتكمّل بعدين.'), h('button', { cls: 'btn main', on: function () { TODO.at = 0; useBoard(); REVIEWER = isRev(IDS.role); if (IDS.role) return sheetPage(); call('me').then(function (m) { IDS.role = m.role; REVIEWER = isRev(m.role); saveIds(); sheetPage(); }, function () { sheetPage(); }); } }, 'ابدأ'))); }
+  function draw() { var x = TODO.todo; box.hidden = !x || !((x.acc && x.acc.left) || (x.data && x.data.left)); if (!box.hidden) box.replaceChildren(h('div', { cls: 'card warn stack' }, h('strong', { style: 'font-size:18px' }, 'ساعدنا نراجع بيانات 2026'), h('div', {}, 'ابدأ باللي تعرف فيه. كل رد بيتحفظ لوحده، وتقدر تكمّل بعدين.'), reviewDoors(x))); }
+  function ask(action) { return fetch(APP_API, { method: 'POST', body: JSON.stringify({ action: action, auth: { k: '', s: IDS.s }, data: {} }) }).then(function (r) { return r.json(); }); }
   draw();
   if (Date.now() - TODO.at > 30000) { TODO.at = Date.now();
-    fetch(APP_API, { method: 'POST', body: JSON.stringify({ action: 'todo26', auth: { k: '', s: IDS.s }, data: {} }) }).then(function (r) { return r.json(); })
-      .then(function (r) { if (r.ok) { TODO.left = r.data.left; TODO.cash = r.data.cash; if (CARD && CARD !== box) CARD.replaceWith(box); CARD = box; draw(); } }).catch(function () { TODO.at = 0; }); }
+    ask('home').then(function (r) { if (r.ok) return r.data.me.owner ? null : r.data.todo; return ask('todo26').then(function (q) { return !q.ok ? null : ask('me').then(function (m) { return m.ok && m.data.role === DATAROLE ? { data: { left: q.data.left } } : { acc: { left: q.data.left } }; }); }); })
+      .then(function (x) { TODO.todo = x || null; if (CARD && CARD !== box) CARD.replaceWith(box); CARD = box; draw(); }).catch(function () { TODO.at = 0; }); }
   return (CARD = box);
 }
 var CARD = null;
@@ -414,10 +426,18 @@ function whoPage() {
 }
 
 /* ===== أول مرة: يكتب شققه مرة واحدة، وبعدها الموبايل بيستنى الموافقة ويفتح لوحده ===== */
+/* اللقب والاسم: الساكن بيختار اللقب، والمجلس يقدر يغيّره بعدين */
+var TITLES = ['أستاذ', 'مدام', 'آنسة', 'دكتور', 'دكتورة', 'مهندس', 'مهندسة'], ALLTITLES = TITLES.concat(['أستاذة', 'المقدم', 'العقيد', 'العميد', 'اللواء', 'المستشار', 'الحاج', 'الحاجة', 'الشيخ']);
+function splitName(s) { var w = (s || '').trim().split(/\s+/); return ALLTITLES.indexOf(w[0]) >= 0 && w.length > 1 ? [w[0], w.slice(1).join(' ')] : ['', w.join(' ')]; }
+function nameFields(full, all) {
+  var x = splitName(full), t = select([['', 'اختار']].concat((all ? ALLTITLES : TITLES).map(function (v) { return [v, v]; })), x[0]), n = h('input', { autocomplete: 'off', maxlength: 45, value: x[1], placeholder: 'بالعربي' });
+  return { title: t, name: n, get: function () { var y = splitName(n.value); return ((t.value || y[0]) + ' ' + y[1]).trim(); },
+    bad: function () { if (!t.value && !splitName(n.value)[0]) { t.focus(); return 'اختار اللقب.'; } if (/[a-z]/i.test(n.value)) { n.focus(); return 'اكتب الاسم بالعربي.'; } return ''; } };
+}
 function joinPage(more) {
   more = more === true; nav(more ? RES : null); if (more) deep(true);
   var err = errBox(), me = IDS.me || {}, rows = [], box = h('div', { cls: 'stack' });
-  var n = h('input', { autocomplete: 'name', maxlength: 60, value: me.name || '' }), p = h('input', { inputmode: 'tel', dir: 'ltr', autocomplete: 'tel', placeholder: '01xxxxxxxxx', value: me.phone || '' }), k = select([['مالك', 'مالك'], ['مستأجر', 'مستأجر']], me.kind || 'مالك');
+  var nf = nameFields(me.name || ''), n = nf.name, p = h('input', { inputmode: 'tel', dir: 'ltr', autocomplete: 'tel', placeholder: '01xxxxxxxxx', value: me.phone || '' }), k = select([['مالك', 'مالك'], ['مستأجر', 'مستأجر']], me.kind || 'مالك');
   function addRow(focus) {
     var first = !rows.length, u = h('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: 'مثلاً 504' }), t = select([['', 'شقة'], ['S', 'محل']]), one = { get: function () { return t.value + digits(u.value).trim(); } };
     var el = h('div', {}, h('div', { cls: 'two' }, field('النوع', t), field('الرقم', u)), first ? null : h('button', { cls: 'flat', on: function () { rows.splice(rows.indexOf(one), 1); el.remove(); } }, 'شيل دي'));
@@ -426,17 +446,18 @@ function joinPage(more) {
   addRow();
   show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, more ? 'ضيف شقة تانية' : 'شقتك رقم كام؟'), more ? h('button', { cls: 'btn', style: 'width:auto', on: enter }, 'رجوع') : null),
     h('div', { cls: 'muted', style: 'font-size:16px' }, more ? 'المجلس هيوافق، وهتظهر فوق جنب شقتك.' : 'اكتبها مرة واحدة بس. أول ما المجلس يوافق، حسابك هيفتح هنا لوحده.'),
-    h('div', { cls: 'stack' }, box, h('button', { cls: 'btn', on: function () { if (rows.length < 8) addRow(true); } }, '+ عندي شقة تانية'), field('الاسم (الأول والتاني)', n), field('رقم الموبايل', p), field('إنت', k), err,
+    h('div', { cls: 'stack' }, box, h('button', { cls: 'btn', on: function () { if (rows.length < 8) addRow(true); } }, '+ عندي شقة تانية'), h('div', { cls: 'two' }, field('اللقب', nf.title), field('إنت', k)), field('الاسم (الأول والتاني)', n), field('رقم الموبايل', p), err,
       action('ابعت الطلب', 'main', function () {
         var units = rows.map(function (x) { return x.get(); }).filter(function (x) { return x && x !== 'S'; }), bad = units.filter(function (x) { return START.units.indexOf(x) < 0; })[0];
         var had = units.filter(function (x) { return IDS.wait.some(function (w) { return w.unit === x; }) || IDS.ks.some(function (y) { return y.label === uName(x); }); })[0];
         if (!units.length) { err.textContent = 'اكتب رقم الشقة.'; return; }
         if (bad) { err.textContent = uName(bad) + ' مش موجودة عندنا. راجع الرقم.'; return; }
-        if (n.value.trim().split(/\s+/).filter(function (w) { return w.length > 1; }).length < 2) { err.textContent = 'اكتب اسمك الأول والتاني على الأقل.'; n.focus(); return; }
+        var nb = nf.bad(); if (nb) { err.textContent = nb; return; }
+        if (splitName(n.value)[1].split(/\s+/).filter(function (w) { return w.length > 1; }).length < 2) { err.textContent = 'اكتب اسمك الأول والتاني على الأقل.'; n.focus(); return; }
         if (had) { err.textContent = uName(had) + ' مضافة عندك أصلاً.'; return; }
         var items = units.map(function (x) { return { unit: x, k: newKey() }; });
-        return call('requestLink', { items: items, name: n.value, phone: p.value, kind: k.value }).then(function () {
-          IDS.me = { name: n.value.trim(), phone: digits(p.value).trim(), kind: k.value }; IDS.wait = IDS.wait.concat(items); saveIds(); waitPage();
+        return call('requestLink', { items: items, name: nf.get(), phone: p.value, kind: k.value }).then(function () {
+          IDS.me = { name: nf.get(), phone: digits(p.value).trim(), kind: k.value }; IDS.wait = IDS.wait.concat(items); saveIds(); waitPage();
         });
       }, err)), more ? null : pasteBox(), !more && START.loginUrl ? h('a', { cls: 'muted', href: START.loginUrl }, 'دخول المجلس') : null));
 }
@@ -475,7 +496,7 @@ document.addEventListener('visibilitychange', function () { if (!document.hidden
 
 /* ===== المجلس ===== */
 var BRD = [['الرئيسية', boardHome], ['الطلبات', reqPage], ['الشقق', managePage], ['المتأخرين', latePage]];
-var REVN = [['كشف 2026', sheetPage], ['العمارة', function () { yearPage(); }]];
+var REVN = [['كشف 2026', function () { sheetPage(); }], ['العمارة', function () { yearPage(); }]];
 function isRev(r) { return r === 'مراجع' || r === DATAROLE; }
 function enterStaff() {
   // الدور محفوظ، فبنفتح على طول من غير ما نستنى سؤال زيادة. السيرفر هو اللي بيقرر الصلاحية في كل الأحوال
@@ -483,12 +504,14 @@ function enterStaff() {
     if (REVIEWER) call('me').then(function (m) { if (m.role !== IDS.role && !auth.k) { IDS.role = m.role; saveIds(); enterStaff(); } }, function () {}); return; }
   load('me', {}, function (m) { IDS.role = m.role; saveIds(); REVIEWER = isRev(m.role); REVIEWER ? sheetPage() : boardHome(); });
 }
-function sheetPage() {
+function sheetPage(part) {
   if (!auth.k) document.querySelectorAll('.toast').forEach(function (x) { x.remove(); });
   if (auth.k) resNav('كشف 2026'); else nav(REVIEWER ? REVN : BRD, REVIEWER ? 'كشف 2026' : null);
   load('sheet26', {}, function (d) {
     var LATER = 'مأجل', box = h('div', { cls: 'stack' }), prog = h('span', { cls: 'muted' }), mode = '', tabs = h('div', { cls: 'chips wrap' }), opened = '', sure = false;
-    var DATA = d.role === DATAROLE, places = d.rows.filter(function (r) { return r.data; }), acc = d.rows.filter(function (r) { return !r.data; });
+    var DATA = d.role === DATAROLE; if (DATA || !part) part = DATA ? 'data' : 'acc';
+    var title = h('h1', {}, ''), other = h('button', { cls: 'btn', on: function () { part = part === 'data' ? 'acc' : 'data'; mode = ''; opened = ''; sure = false; draw(); window.scrollTo(0, 0); } }, '');
+    var places = d.rows.filter(function (r) { return r.data; }), acc = d.rows.filter(function (r) { return !r.data; });
     var asks = acc.filter(function (r) { return r.ask; }), plain = acc.filter(function (r) { return !r.ask; });
     function todo(list) { return list.filter(function (r) { return !r.mark; }); }
     function later() { return acc.filter(function (r) { return r.mark === LATER; }); }
@@ -497,11 +520,12 @@ function sheetPage() {
     function myCash() { return d.cash.filter(function (c) { return c.name === d.me; })[0]; }
     function name(u) { return /^(S?\d)/.test(u) ? uName(u) : u; }
     function draw() {
-      var all = (DATA ? 0 : acc.length) + places.length + d.groups.length, left = (DATA ? 0 : todo(acc).length + later().length) + dataLeft();
+      var D = part === 'data', all = D ? places.length + d.groups.length : acc.length, left = D ? dataLeft() : todo(acc).length + later().length;
       prog.textContent = 'اتراجع ' + (all - left) + ' من ' + all;
-      if (!mode) mode = DATA ? 'miss' : todo(asks).length ? 'ask' : todo(plain).length ? 'plain' : later().length || !myCash() ? 'end' : 'miss';
+      if (!mode) mode = part === 'data' ? 'miss' : todo(asks).length ? 'ask' : todo(plain).length ? 'plain' : 'end';
+      title.textContent = D ? 'مراجعة الشقق' : 'مراجعة الحسابات'; tabs.hidden = D && !DATA; other.hidden = DATA; other.textContent = D ? 'روح لمراجعة الحسابات' : 'روح لمراجعة الشقق';
       if (DATA) tabs.replaceChildren(tab('miss', 'بيانات الشقق (' + dataLeft() + ')'), tab('view', 'الحسابات'));
-      else tabs.replaceChildren(tab('ask', 'أسئلة (' + todo(asks).length + ')'), tab('plain', 'واضح (' + todo(plain).length + ')'), tab('end', 'الآخر (' + (later().length + (myCash() ? 0 : 1)) + ')'), tab('miss', 'بيانات الشقق (' + dataLeft() + ')'));
+      else tabs.replaceChildren(tab('ask', 'أسئلة (' + todo(asks).length + ')'), tab('plain', 'واضح (' + todo(plain).length + ')'), tab('end', 'الآخر (' + (later().length + (myCash() ? 0 : 1)) + ')'));
       box.replaceChildren.apply(box, { ask: askList, view: viewList, miss: missList, plain: plainList, end: endList }[mode]());
     }
     function tab(m, text) { return h('button', { 'aria-current': mode === m ? 'true' : null, on: function () { mode = m; opened = ''; sure = false; draw(); } }, text); }
@@ -563,7 +587,7 @@ function sheetPage() {
       return c;
     }
     draw();
-    show((!auth.k && REVIEWER && switcher()) || '', h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, 'كشف 2026'), prog), tabs, box, auth.k || !REVIEWER ? null : h('button', { cls: 'btn', on: askOut }, 'خروج')));
+    show((!auth.k && REVIEWER && switcher()) || '', h('div', { cls: 'pad' }, h('div', { cls: 'row' }, title, prog), tabs, box, other, auth.k || !REVIEWER ? null : h('button', { cls: 'btn', on: askOut }, 'خروج')));
   });
 }
 function loginPage() {
@@ -577,8 +601,7 @@ function boardHome() {
     HOME = d; if (kept) d.today = localToday();
     var i = d.stages.indexOf(d.stage), stageErr = errBox();
     var phase = h('div', { cls: 'card stack' }, h('div', { cls: 'row' }, h('strong', {}, 'المرحلة: ' + d.stage), h('span', { cls: 'muted' }, 'اتراجع ' + d.checked + ' من ' + d.units.length)), h('div', { cls: 'bar' }, h('i', { style: 'width:' + Math.round(d.checked / d.units.length * 100) + '%' })),
-      d.todo ? [['حسابات الشقق', d.todo.acc], ['بيانات الشقق', d.todo.data]].map(function (x) { return h('div', { cls: 'row' }, h('div', {}, x[0], x[1].who ? h('div', { cls: 'muted' }, x[1].who) : null), h('span', { cls: 'num' }, 'اتراجع ' + (x[1].all - x[1].left) + ' من ' + x[1].all)); }) : null,
-      h('button', { cls: 'btn main', on: sheetPage }, 'راجع بيانات 2026'),
+      d.todo ? h('strong', {}, 'مراجعة بيانات 2026') : null, d.todo ? reviewDoors(d.todo) : h('button', { cls: 'btn main', on: function () { sheetPage(); } }, 'راجع بيانات 2026'),
       d.me.role === 'مسؤول' && i < 2 ? h('button', { cls: 'btn', on: function () {
         formPage(i === 0 ? 'افتح للسكان' : 'خلّص المراجعة', h('div', { cls: 'card warn' }, i === 0 ? 'السكان هيراجعوا بيانات شققهم. اتراجع لحد دلوقتي ' + d.checked + ' من ' + d.units.length + '.' : '«مين دفع» هتظهر لكل اللي معاه لينك.'), stageErr,
           action('أيوه، كمّل', 'main', function () { return call('setStage', { stage: d.stages[i + 1] }).then(boardHome); }, stageErr));
@@ -617,13 +640,16 @@ function payPage(unit) {
       if (u.value !== want) return;
       var inputs = {}, total = h('strong', {}, ''), after = h('div', { cls: 'muted' }), date = h('input', { type: 'date', max: HOME.today, value: HOME.today }), way = select(['كاش', 'إنستاباي']);
       function sum() { var t = 0, am = {}; HOME.funds.forEach(function (f) { am[f] = Number(digits(inputs[f].value).replace(/[,٬\s]/g, '')) || 0; t += am[f]; }); total.textContent = money(t) + ' جنيه'; var u = t ? untilAfter(a, am) : ''; after.textContent = u ? 'بعد الدفعة دي مسدد حتى ' + mName(u) : ''; }
+      var rated = a.free ? [] : a.parts.filter(function (p) { return p.rate; }), many = select([['', 'اكتب المبلغ بنفسك']].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) { return [n, n === 1 ? 'شهر واحد' : n === 2 ? 'شهرين' : n + (n < 11 ? ' شهور' : ' شهر')]; })), '');
+      many.addEventListener('change', function () { var n = Number(many.value); if (!n) return; rated.forEach(function (p) {
+        var t = a.review || !p.until ? n * p.rate : Math.max(0, p.plan.slice(0, n).reduce(function (s, x) { return s + x[1]; }, 0) - p.left); inputs[p.fund].value = t; }); sum(); });
       var fields = HOME.funds.map(function (f) {
         var p = a.parts.filter(function (x) { return x.fund === f; })[0], i = amountInput(!a.review && p && p.due > 0 ? p.due : '');
-        inputs[f] = i; i.addEventListener('input', sum); return field(f, i);
+        inputs[f] = i; i.addEventListener('input', function () { many.value = ''; sum(); }); return field(f, i);
       });
       sum();
       box.replaceChildren(h('div', { cls: 'card' + (a.review ? ' warn' : '') }, a.review ? 'حساب الوحدة دي تحت المراجعة. سجّل اللي استلمته، والمتأخرات تتظبط بعدين.' : (a.until ? 'مسددة حتى ' + mName(a.until) + '. ' : '') + (a.due > 0 ? 'عليها ' + money(a.due) + ' جنيه' : 'مفيش عليها حاجة'), lastPay(a)),
-        h('div', { cls: 'two' }, fields), h('div', { cls: 'two' }, field('دفع إزاي؟', way), field('التاريخ', date)),
+        rated.length ? field('هيدفع كام شهر؟', many) : null, h('div', { cls: 'two' }, fields), h('div', { cls: 'two' }, field('دفع إزاي؟', way), field('التاريخ', date)),
         h('div', { cls: 'card row' }, h('div', {}, 'استلمها: ' + HOME.me.name + ' (إنت)', after), total), err,
         action('سجّل الدفعة', 'main', function () {
           var am = {}; HOME.funds.forEach(function (f) { am[f] = inputs[f].value.trim(); });
@@ -789,9 +815,9 @@ function renewPage(x, back) {
     action('اعمل لينك جديد', 'main', function () { return call('renewLink', { id: x.id }).then(function (r) { linkReady(r, x.name, back); }); }, err));
 }
 function personPage(x, back) {
-  var err = errBox(), n = h('input', { maxlength: 60, value: x.name }), p = h('input', { inputmode: 'tel', dir: 'ltr', value: '+' + x.phone });
-  subPage('بيانات ' + x.name, back, field('الاسم', n), field('رقم الموبايل', p), err,
-    action('احفظ', 'main', function () { return call('editPerson', { id: x.id, name: n.value, phone: p.value }).then(back); }, err),
+  var err = errBox(), nf = nameFields(x.name, true), p = h('input', { inputmode: 'tel', dir: 'ltr', value: '+' + x.phone });
+  subPage('بيانات ' + x.name, back, field('اللقب', nf.title), field('الاسم', nf.name), field('رقم الموبايل', p), err,
+    action('احفظ', 'main', function () { var nb = nf.bad(); if (nb) { err.textContent = nb; return; } return call('editPerson', { id: x.id, name: nf.get(), phone: p.value }).then(back); }, err),
     pickBtn('مشي ومفيش حد مكانه', 'هنقفل اللينك بتاعه بس', function () { var e2 = errBox(); subPage('اقفل لينك ' + x.name, back, h('div', { cls: 'card warn' }, x.name + ' مش هيقدر يفتح الأبلكيشن. الحساب والمتأخرات هيفضلوا على الشقة.'), e2, action('اقفل اللينك', 'bad', function () { return call('renewLink', { id: x.id, stop: true }).then(back); }, e2)); }));
 }
 function ratePage(a, back) {
@@ -810,7 +836,7 @@ function plainName(s) { return s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه')
 function addMember(d) {
   var seen = {}, all = [], here = function () { addMember(d); };
   d.units.forEach(function (u) { u.people.forEach(function (x) {
-    if (d.members.some(function (m) { return m.on && (m.name === x.name || (m.phone && m.phone === x.phone) || (m.owner && plainName(x.name).indexOf(plainName(m.name)) === 0)); })) return;
+    if (d.members.some(function (m) { return m.on && (plainName(splitName(m.name)[1]) === plainName(splitName(x.name)[1]) || (m.phone && m.phone === x.phone) || (m.owner && plainName(splitName(x.name)[1]).indexOf(plainName(splitName(m.name)[1])) === 0)); })) return;
     var key = x.name + '|' + x.phone; if (seen[key]) return seen[key].units.push(u.unit); all.push(seen[key] = { x: x, units: [u.unit] });
   }); });
   var q = h('input', { autocomplete: 'off', placeholder: 'مثلاً 504' }), list = h('div', { cls: 'card', style: 'padding:0 16px' });
@@ -827,12 +853,12 @@ function promotePage(x, back) {
     action('ضيفه للمجلس', 'main', function () { return call('promote', { id: x.id, role: r.value }).then(managePage); }, err));
 }
 function memberPage(m) {
-  var err = errBox(), n = h('input', { maxlength: 40, value: m ? m.name : '' }), p = h('input', { inputmode: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx', value: m && m.phone ? '+' + m.phone : '' }), r = select(ROLES, m ? m.role : 'عضو');
-  function save(on, quiet) { return function () { return call('saveMember', { name: m ? m.name : n.value, phone: p.value, role: r.value, on: on, isNew: !m, quiet: quiet }).then(function (x) {
+  var err = errBox(), nf = nameFields('', true), p = h('input', { inputmode: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx', value: m && m.phone ? '+' + m.phone : '' }), r = select(ROLES, m ? m.role : 'عضو');
+  function save(on, quiet) { return function () { var nb = m ? '' : nf.bad(); if (nb) { err.textContent = nb; return; } return call('saveMember', { name: m ? m.name : nf.get(), phone: p.value, role: r.value, on: on, isNew: !m, quiet: quiet }).then(function (x) {
     if (!on || quiet) return managePage();
-    subPage('الدعوة جاهزة', managePage, h('div', { cls: 'card' }, 'ابعتها دلوقتي لـ' + (m ? m.name : n.value) + '. بتشتغل مرة واحدة، ولمدة يومين.'), h('a', { cls: 'btn main', href: x.wa, target: '_blank', rel: 'noopener' }, 'ابعت الدعوة على واتساب'));
+    subPage('الدعوة جاهزة', managePage, h('div', { cls: 'card' }, 'ابعتها دلوقتي لـ' + (m ? m.name : nf.get()) + '. بتشتغل مرة واحدة، ولمدة يومين.'), h('a', { cls: 'btn main', href: x.wa, target: '_blank', rel: 'noopener' }, 'ابعت الدعوة على واتساب'));
   }); }; }
-  subPage(m ? m.name : 'ضيف حد جديد', managePage, m ? null : field('الاسم', n), field('رقم الموبايل', p), field('يقدر يعمل إيه؟', r), m ? h('div', { cls: 'muted' }, 'الاسم ثابت عشان الفلوس متسجلة بيه.') : null, err,
+  subPage(m ? m.name : 'ضيف حد جديد', managePage, m ? null : field('اللقب', nf.title), m ? null : field('الاسم', nf.name), field('رقم الموبايل', p), field('يقدر يعمل إيه؟', r), m ? h('div', { cls: 'muted' }, 'الاسم ثابت عشان الفلوس متسجلة بيه.') : null, err,
     m ? action('احفظ', 'main', save(true, true), err) : h('div', { cls: 'muted' }, 'لو ساكن معاه الأبلكيشن، ضيفه من صفحة شقته من غير دعوة.'),
     action(m ? 'اعمله دعوة جديدة' : 'ضيفه واعمل الدعوة', m ? '' : 'main', save(true), err), m && m.on ? action('شيله من المجلس', 'bad', save(false), err) : null);
 }

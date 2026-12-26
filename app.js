@@ -399,7 +399,7 @@ function buildingPage(month) {
   load('building', { month: month }, function (d) {
     var pick = select(d.months.map(function (m) { return [m, mName(m)]; }), d.month);
     pick.setAttribute('aria-label', 'الشهر'); pick.addEventListener('change', function () { buildingPage(pick.value); });
-    var max = d.cats.length ? d.cats[0].amount : 1, body = h('div', { cls: 'pad' }, h('button', { cls: 'btn', on: function () { yearPage(); } }, 'رجوع للسنة كلها'), h('h1', {}, 'حسابات ' + START.building), pick);
+    var max = d.cats.length ? d.cats[0].amount : 1, body = h('div', { cls: 'pad' }, h('button', { cls: 'btn', on: function () { yearPage(); } }, 'رجوع للسنة كلها'), h('h1', {}, 'حسابات ' + START.building), pick, !auth.k && !REVIEWER ? h('button', { cls: 'btn main', on: function () { spendPage(function () { buildingPage(d.month); }); } }, 'ضيف مصروف') : null);
     if (d.balances) body.append(h('div', { cls: 'card', style: 'background:var(--deep);color:#fff' }, 'رصيد الصندوق دلوقتي', h('div', { cls: 'big' }, money(d.balances.total) + ' جنيه'),
       d.balances.funds.filter(function (f) { return f.amount; }).map(function (f) { return row(f.name, money(f.amount)); })));
     else body.append(h('div', { cls: 'card muted' }, 'رصيد الصندوق هيظهر بعد ما المجلس يسجل رصيد البداية.'));
@@ -677,12 +677,14 @@ function askCard(err, lines, yes, go) {
   show(h('div', { cls: 'pad' }, h('h1', {}, 'استنى، متأكد؟'), h('div', { cls: 'card warn stack' }, lines.map(function (x) { return h('div', {}, dates(x)); })), e2,
     action(yes, 'main', go, e2), h('button', { cls: 'btn', on: back }, 'لأ، ارجع')));
 }
-function spendPage() {
+function spendPage(back) {
+  if (typeof back !== 'function') back = boardHome;
+  if (!HOME) return call('home').then(function (d) { HOME = d; spendPage(back); }, function (e) { toast(e.message); });
   var err = errBox(), req = newReq(), a = amountInput(), n = h('input', { maxlength: 200, placeholder: 'مثلاً: 4 لمبات للمدخل' }), c = select(HOME.cats), f = select(HOME.funds.slice(0, 2).concat(['نص ونص'], HOME.funds.slice(2))), d = h('input', { type: 'date', max: HOME.today, value: HOME.today });
   formPage('صرفت فلوس', field('المبلغ', a), field('اتصرف على إيه؟', n), h('div', { cls: 'two' }, field('البند', c), field('من صندوق', f)), field('التاريخ', d), h('div', { cls: 'muted' }, '«نص ونص» بتقسم المبلغ على العمارة والأسانسير، زي شحن العداد.'), err,
     action('سجّل المصروف', 'main', function () {
       var x = { req: req, amount: a.value, note: n.value, cat: c.value, fund: f.value, date: d.value };
-      return call('spend', x).then(boardHome, function (e) { if (!e.ask) throw e; askCard(err, e.ask, 'ده مصروف جديد، سجّله', function () { x.sure = true; return call('spend', x).then(boardHome); }); });
+      return call('spend', x).then(back, function (e) { if (!e.ask) throw e; askCard(err, e.ask, 'ده مصروف جديد، سجّله', function () { x.sure = true; return call('spend', x).then(back); }); });
     }, err));
 }
 function givePage() {
@@ -912,12 +914,12 @@ function fixPage(unit, back) {
       return f;
     }
     var b = fund('صيانة العمارة', r.bld, r.bm, a.paidTo[0]), e = fund('صيانة الأسانسير', r.elev, r.em, a.paidTo[1]);
-    var showElev = a.needs[1] || r.elev, inst = amountInput(r.inst), old = amountInput(a.old), note = h('input', { maxlength: 300, value: a.note || '' }), charge = select([['1', 'أيوه'], ['', 'لا، معفية']], a.free ? '' : '1');
-    function save(done) { return function () { return call('saveUnit', { unit: unit, charge: !!charge.value, bld: b.data(), elev: showElev ? e.data() : {}, inst: inst.value, old: old.value, note: note.value, done: done }).then(back); }; }
+    var showElev = a.needs[1] || r.elev, inst = amountInput(r.inst), old = amountInput(a.old), note = h('input', { maxlength: 300, value: a.note || '' }), LB = ['منتظمة', 'بتدفع ساعات', 'وقفت عن الدفع', 'ما بتدفعش'], was = a.hist ? a.hist.base === 'منتظمة ومتأخرة' ? 'منتظمة' : a.hist.base : '', lab = select([['', 'مش محدد']].concat(LB.map(function (x) { return [x, x]; })), was), charge = select([['1', 'أيوه'], ['', 'لا، معفية']], a.free ? '' : '1');
+    function save(done) { return function () { return call('saveUnit', { unit: unit, charge: !!charge.value, bld: b.data(), elev: showElev ? e.data() : {}, inst: inst.value, old: old.value, note: note.value, label: lab.value === was ? '' : lab.value, done: done }).then(back); }; }
     show(h('div', { cls: 'pad' }, h('div', { cls: 'row' }, h('h1', {}, a.label), h('button', { cls: 'btn', style: 'width:auto', on: back }, 'رجوع')),
       a.by ? h('div', { cls: 'card ok' }, 'راجعها ' + a.by) : null, a.hist ? h('div', { cls: 'card' }, histBox(a.hist, 'الدفع (للمجلس بس)')) : null, year26(a.y26), a.receipts.length ? receiptsList(a.receipts, a.label, function () { fixPage(unit, back); }) : null, a.receipts.length ? h('div', { cls: 'card warn' }, '«مدفوع لحد» هنا يعني قبل دفعات الأبلكيشن. الدفعات اللي فوق بتتحسب عليه لوحدها.') : null,
       h('h2', {}, 'صلّح لو فيه حاجة غلط'), field('عليها صيانة؟', charge), b.box, showElev ? e.box : null,
-      h('div', { cls: 'two' }, field('قسط أسانسير 2026', inst), field('متأخر قديم بالجنيه', old)), field('ملاحظة للمجلس بس', note), err,
+      h('div', { cls: 'two' }, field('قسط أسانسير 2026', inst), field('متأخر قديم بالجنيه', old)), field('الدفع (للمجلس بس)', lab), field('ملاحظة للمجلس بس', note), err,
       action('راجعتها وتمام', 'main', save(true), err), action('احفظ، لسه فيها سؤال', '', save(false), err)));
   });
 }

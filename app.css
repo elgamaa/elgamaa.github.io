@@ -54,3 +54,5 @@ textarea{min-height:96px}
 .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.three .btn{padding:8px 4px;font-size:15px}
 .tag{background:#FFF1D2;color:#4A2E00;border-radius:8px;padding:3px 10px;font-size:14px;font-weight:700;white-space:nowrap}
 .btn.flat{border:0;background:none;color:var(--deep);text-decoration:underline;font-weight:400;min-height:44px;padding:4px}
+
+.tag.good{background:#DDEFE7;color:var(--ok)}.tag.mid{background:#FFF1D2;color:#4A2E00}.tag.low{background:#F9E0D2;color:var(--due)}

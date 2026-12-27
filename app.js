@@ -957,4 +957,13 @@ function keepStart(s) { START = s; try { localStorage.setItem('start', JSON.stri
   call('start').then(function (s) { START = s; keepStart(s); READY = true; open_(hash); hash = ''; }, function (e) { show(h('div', { cls: 'pad' }, h('div', { cls: 'card warn' }, e.message), h('button', { cls: 'btn', on: function () { begin(); } }, 'جرّب تاني'))); });
 })();
 window.addEventListener('hashchange', function () { if (location.hash.length > 5) open_(location.hash.slice(1)); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+/* شريط «فيه تحديث جديد»: بيظهر لو نزل جديد بعد ما الصفحة دي اتفتحت. بيستنى الواحد يدوس، عشان اللي بيكتبه ما يضيعش */
+function updateBar() { if (!document.querySelector('.upd')) document.body.prepend(h('div', { cls: 'upd', role: 'status' }, h('b', {}, 'فيه تحديث جديد'), h('button', { cls: 'btn main', on: function () { location.reload(); } }, 'حدّث'))); }
+if ('serviceWorker' in navigator) {
+  var sw = navigator.serviceWorker, asked = 0;
+  var ask = function () { if (document.hidden || Date.now() - asked < 3e5) return; asked = Date.now(); sw.ready.then(function (r) { if (r.active) r.active.postMessage('check'); }).catch(function () {}); };
+  sw.addEventListener('message', function (e) { if (e.data && e.data.stamp > performance.timeOrigin) updateBar(); });
+  sw.startMessages();
+  sw.register('sw.js').then(function () { setTimeout(ask, 2000); }).catch(function () {});
+  document.addEventListener('visibilitychange', ask);
+}

@@ -265,6 +265,7 @@ function myPage() {
       return h('div', { cls: 'row' }, h('div', {}, 'صيانة ' + p.fund, h('div', { cls: 'muted' }, money(p.rate) + ' في الشهر' + (p.fund === 'عمارة' && a.old && p.left < 0 ? '، ومتأخر قديم ' + money(a.old) : ''))),
         h('div', { style: 'text-align:left' }, h('div', { cls: 'num ' + (p.due > 0 ? 'due' : 'ok') }, p.until ? mName(p.until) : 'مش محدد'), p.due > 0 ? h('div', { cls: 'muted' }, 'عليك ' + money(p.due)) : p.left > 0 ? h('div', { cls: 'muted' }, 'وفاضل ليك ' + money(p.left)) : null));
     }))));
+    if (!a.review && !a.free && a.due > 0 && splitBox(a)) body.append(h('section', {}, h('h2', {}, 'المطلوب من إيه؟'), h('div', { cls: 'card' }, splitBox(a))));
     if (a.due > 0 && a.instapay) body.append(h('div', { cls: 'card' }, h('strong', {}, 'تدفع إزاي؟'), h('div', {}, 'كاش لأي حد من المجلس، أو إنستاباي على ', h('b', { dir: 'ltr' }, a.instapay))));
     body.append(receiptsList(a.receipts, a.label, myPage));
     if (a.y26) body.append(year26(a.y26)); body.append(reviewBox(a)); if (!IDS.s) body.append(h('button', { cls: 'btn', on: function () { joinPage(true); } }, 'ضيف شقة تانية')); var inst = installLink('ثبّت الأبلكيشن', myPage); if (inst) body.append(inst);
@@ -371,12 +372,15 @@ function reviewBox(a) {
   })));
   return s;
 }
+/* المطلوب مقسوم: كل سنة لوحدها */
+function splitBox(a) { return !a.split || !a.split.length ? null : h('div', {}, a.split.map(function (x) { return h('div', {}, x.name + ': ', h('b', { cls: x.past ? 'due num' : 'num' }, money(x.amount))); })); }
 function yearPage(year) {
   resNav('العمارة');
   load('year', { year: year }, function (d) {
     var sum = function (k) { return d.funds.reduce(function (a, f) { return a + f[k]; }, 0); }, left = sum('left');
     var body = h('div', { cls: 'pad' }, h('h1', {}, 'حسابات ' + START.building + ' في ' + d.year));
-    if (d.years.length > 1) { var pick = select(d.years, d.year); pick.setAttribute('aria-label', 'السنة'); pick.addEventListener('change', function () { yearPage(pick.value); }); body.append(pick); }
+    if (d.years.length > 1) { body.append(h('div', { cls: 'years' }, d.years.slice().reverse().map(function (y) { return h('button', { cls: 'btn' + (y === d.year ? ' main' : ''), 'aria-current': y === d.year ? 'true' : 'false', on: function () { yearPage(y); } }, y); }))); }
+    if (d.open && d.year > d.open && !d.funds.length) return show(body, h('div', { cls: 'pad' }, h('div', { cls: 'card' }, 'لسه مفيش حاجة متسجلة في ' + d.year + '. شغالين على ' + d.open + ' لحد ما تتقفل.')));
     if (d.draft) body.append(h('div', { cls: 'card warn' }, 'أرقام مبدئية من شيت المجلس، ولسه بتتراجع.'));
     body.append(h('div', { cls: 'two' }, h('div', { cls: 'card' }, h('div', { cls: 'muted' }, 'اتلم'), h('div', { cls: 'ok', style: 'font-size:26px' }, money(sum('got')))), h('div', { cls: 'card' }, h('div', { cls: 'muted' }, 'اتصرف'), h('div', { cls: 'due', style: 'font-size:26px' }, money(sum('spent'))))),
       h('div', { cls: 'card list' }, sum('prev') ? row('رصيد من السنة اللي قبلها', money(sum('prev'))) : null, h('div', { cls: 'row' }, h('strong', {}, left < 0 ? 'اتصرف زيادة عن اللي اتلم' : 'الباقي'), h('strong', { cls: left < 0 ? 'due' : 'ok' }, money(Math.abs(left))))));
@@ -399,7 +403,7 @@ function buildingPage(month) {
   load('building', { month: month }, function (d) {
     var pick = select(d.months.map(function (m) { return [m, mName(m)]; }), d.month);
     pick.setAttribute('aria-label', 'الشهر'); pick.addEventListener('change', function () { buildingPage(pick.value); });
-    var max = d.cats.length ? d.cats[0].amount : 1, body = h('div', { cls: 'pad' }, h('button', { cls: 'btn', on: function () { yearPage(); } }, 'رجوع للسنة كلها'), h('h1', {}, 'حسابات ' + START.building), pick, !auth.k && !REVIEWER ? h('button', { cls: 'btn main', on: function () { spendPage(function () { buildingPage(d.month); }); } }, 'ضيف مصروف') : null);
+    var max = d.cats.length ? d.cats[0].amount : 1, body = h('div', { cls: 'pad' }, h('button', { cls: 'btn', on: function () { yearPage(d.month.slice(0, 4)); } }, 'رجوع للسنة كلها'), h('h1', {}, 'حسابات ' + START.building), pick, !auth.k && !REVIEWER ? h('button', { cls: 'btn main', on: function () { spendPage(function () { buildingPage(d.month); }, d.month); } }, 'ضيف مصروف') : null);
     if (d.balances) body.append(h('div', { cls: 'card', style: 'background:var(--deep);color:#fff' }, 'رصيد الصندوق دلوقتي', h('div', { cls: 'big' }, money(d.balances.total) + ' جنيه'),
       d.balances.funds.filter(function (f) { return f.amount; }).map(function (f) { return row(f.name, money(f.amount)); })));
     else body.append(h('div', { cls: 'card muted' }, 'رصيد الصندوق هيظهر بعد ما المجلس يسجل رصيد البداية.'));
@@ -677,10 +681,10 @@ function askCard(err, lines, yes, go) {
   show(h('div', { cls: 'pad' }, h('h1', {}, 'استنى، متأكد؟'), h('div', { cls: 'card warn stack' }, lines.map(function (x) { return h('div', {}, dates(x)); })), e2,
     action(yes, 'main', go, e2), h('button', { cls: 'btn', on: back }, 'لأ، ارجع')));
 }
-function spendPage(back) {
+function spendPage(back, month) {
   if (typeof back !== 'function') back = boardHome;
-  if (!HOME) return call('home').then(function (d) { HOME = d; spendPage(back); }, function (e) { toast(e.message); });
-  var err = errBox(), req = newReq(), a = amountInput(), n = h('input', { maxlength: 200, placeholder: 'مثلاً: 4 لمبات للمدخل' }), c = select(HOME.cats), f = select(HOME.funds.slice(0, 2).concat(['نص ونص'], HOME.funds.slice(2))), d = h('input', { type: 'date', max: HOME.today, value: HOME.today });
+  if (!HOME) return call('home').then(function (d) { HOME = d; spendPage(back, month); }, function (e) { toast(e.message); });
+  var err = errBox(), req = newReq(), a = amountInput(), n = h('input', { maxlength: 200, placeholder: 'مثلاً: 4 لمبات للمدخل' }), c = select(HOME.cats), f = select(HOME.funds.slice(0, 2).concat(['نص ونص'], HOME.funds.slice(2))), d = h('input', { type: 'date', max: HOME.today, value: month && month < HOME.today.slice(0, 7) ? month + '-' + new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate() : HOME.today });
   formPage('صرفت فلوس', field('المبلغ', a), field('اتصرف على إيه؟', n), h('div', { cls: 'two' }, field('البند', c), field('من صندوق', f)), field('التاريخ', d), h('div', { cls: 'muted' }, '«نص ونص» بتقسم المبلغ على العمارة والأسانسير، زي شحن العداد.'), err,
     action('سجّل المصروف', 'main', function () {
       var x = { req: req, amount: a.value, note: n.value, cat: c.value, fund: f.value, date: d.value };
@@ -791,7 +795,7 @@ function unitPage(unit) {
     function who(title, go) { if (p.length === 1) return go(p[0]); subPage(title, here, h('div', {}, 'مين فيهم؟'), p.map(function (x) { return pickBtn(x.name, x.kind + '، ' + x.phone, function () { go(x); }); })); }
     subPage(a.label, managePage,
       h('div', { cls: 'card list' }, p.length ? p.map(function (x) { return h('div', { cls: 'row' }, h('div', {}, h('strong', {}, x.name), h('div', { cls: 'muted' }, x.kind)), h('a', { href: 'tel:+' + x.phone, dir: 'ltr' }, '+' + x.phone)); }) : h('div', { cls: 'row' }, 'محدش دخل لسه'),
-        row('الصيانة', rate), /^[3-9]\d\d$/.test(a.unit) || a.lift ? row('الأسانسير', a.lift ? 'مشتركة' : 'مش مشتركة') : null, a.free || a.review ? null : row('مسددة حتى', a.until ? mName(a.until) : 'مش محدد', a.due > 0 ? 'due' : 'ok'), a.free ? null : row('عليها', a.review ? 'تحت المراجعة' : a.due > 0 ? money(a.due) + ' جنيه' : 'مفيش', a.due > 0 || a.review ? 'due' : 'ok')),
+        row('الصيانة', rate), /^[3-9]\d\d$/.test(a.unit) || a.lift ? row('الأسانسير', a.lift ? 'مشتركة' : 'مش مشتركة') : null, a.free || a.review ? null : row('مسددة حتى', a.until ? mName(a.until) : 'مش محدد', a.due > 0 ? 'due' : 'ok'), a.free ? null : row('عليها', a.review ? 'تحت المراجعة' : a.due > 0 ? money(a.due) + ' جنيه' : 'مفيش', a.due > 0 || a.review ? 'due' : 'ok'), !a.review && a.due > 0 && splitBox(a) ? h('div', { cls: 'row' }, splitBox(a)) : null),
       a.hist ? h('div', { cls: 'card' }, histBox(a.hist, 'الدفع (للمجلس بس)')) : null,
       h('h2', { style: 'margin:8px 0 0' }, 'إيه اللي حصل؟'),
       p.length ? pickBtn('الساكن اتغيّر', 'باع، أو مستأجر جديد', function () { residentPage(a, true, here); }) : null,
@@ -928,7 +932,7 @@ function latePage() {
   load('late', {}, function (d) {
     var late = d.units.filter(function (u) { return u.state === 'late'; }).sort(function (a, b) { return b.due - a.due; }), rev = d.units.filter(function (u) { return u.state === 'review'; });
     show(h('div', { cls: 'pad' }, h('h1', {}, 'المتأخرين'), d.reviewMode ? h('div', { cls: 'card warn' }, 'لسه في وضع المراجعة. الأرقام دي مبدئية، والأحسن ما تبعتش تذكير قبل ما الساكن يراجع بياناته.') : null,
-      h('div', { cls: 'card list' }, late.map(function (u) { return h('div', { cls: 'row' }, h('div', {}, uName(u.unit), h('div', { cls: 'due' }, money(u.due) + ' جنيه'), u.until ? h('div', { cls: 'muted' }, 'مسددة حتى ' + mName(u.until)) : null), u.wa ? h('a', { cls: 'btn', style: 'width:auto', href: u.wa, target: '_blank', rel: 'noopener' }, 'ذكّره') : h('span', { cls: 'muted' }, 'مفيش رقم')); })),
+      h('div', { cls: 'card list' }, late.map(function (u) { return h('div', { cls: 'row' }, h('div', {}, h('strong', {}, uName(u.unit)), h('div', { cls: 'due', style: 'font-weight:700' }, 'المطلوب ' + money(u.due) + ' جنيه'), u.split && u.split.length > 1 || u.split && u.split[0] && !u.split[0].past ? splitBox(u) : null, u.until ? h('div', { cls: 'muted' }, 'مسددة حتى ' + mName(u.until)) : null), u.wa ? h('a', { cls: 'btn', style: 'width:auto', href: u.wa, target: '_blank', rel: 'noopener' }, 'ذكّره') : h('span', { cls: 'muted' }, 'مفيش رقم')); })),
       h('section', {}, h('h2', {}, 'تحت المراجعة (' + rev.length + ')'), h('div', { cls: 'card list' }, rev.map(function (u) { return h('div', { cls: 'row' }, h('span', {}, uName(u.unit)), h('button', { cls: 'btn', style: 'width:auto', on: function () { fixPage(u.unit); } }, 'حدد')); })))));
   });
 }

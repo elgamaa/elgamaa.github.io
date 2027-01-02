@@ -57,3 +57,4 @@ textarea{min-height:96px}
 
 .tag.good{background:#DDEFE7;color:var(--ok)}.tag.mid{background:#FFF1D2;color:#4A2E00}.tag.low{background:#F9E0D2;color:var(--due)}
 .upd{position:sticky;top:0;z-index:60;background:#FFF1D2;color:#4A2E00;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:max(10px,env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid #E8CF94;font-size:17px}.upd .btn{width:auto;min-height:44px;padding:8px 24px;margin:0}
+.years{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin:0 0 12px}.years .btn{margin:0;font-size:19px}
